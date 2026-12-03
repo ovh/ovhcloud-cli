@@ -1,9 +1,12 @@
 🚀 Managed Kubernetes Node Pool {{.ServiceName}}
 =======
 {{- $current := .Result.currentState}}
-{{- with $current}}
+{{- $name := ""}}
+{{- with .Result.targetSpec}}{{with .name}}{{$name = .}}{{end}}{{end}}
+{{- with $current}}{{with .name}}{{$name = .}}{{end}}{{end}}
+{{- with $name}}
 
-_{{.name}}_
+_{{.}}_
 {{- end}}
 
 ## General information
@@ -17,7 +20,7 @@ _{{.name}}_
 {{- with .availabilityZone}}
 **Availability zone**: {{.}}
 {{- end}}
-**Billing type**:      {{.billingType}}
+**Billing type**:      {{orDash .billingType}}
 {{- with .antiAffinity}}
 **Anti-affinity**:     {{.enabled}}
 {{- end}}
@@ -32,11 +35,11 @@ _{{.name}}_
 
 **Status**:           {{.Result.resourceStatus}}
 {{- with $current}}
-**Desired nodes**:    {{.desiredNodes}}
+**Desired nodes**:    {{orDash .desiredNodes}}
 {{- with .status}}
-**Current nodes**:    {{.currentNodes}}
-**Ready nodes**:      {{.readyNodes}}
-**Up-to-date nodes**: {{.upToDateNodes}}
+**Current nodes**:    {{orDash .currentNodes}}
+**Ready nodes**:      {{orDash .readyNodes}}
+**Up-to-date nodes**: {{orDash .upToDateNodes}}
 {{- end}}
 
 ## Autoscaler
@@ -45,12 +48,12 @@ _{{.name}}_
 {{- with .autoscaler}}
 
 **Enabled**:   true
-**Min nodes**: {{.minNodes}}
-**Max nodes**: {{.maxNodes}}
+**Min nodes**: {{orDash .minNodes}}
+**Max nodes**: {{orDash .maxNodes}}
 {{- with .scaleDown}}
-**Scale down unneeded time (s)**: {{.unneededTimeSeconds}}
-**Scale down unready time (s)**:  {{.unreadyTimeSeconds}}
-**Scale down utilization threshold**: {{.utilizationThreshold}}
+**Scale down unneeded time (s)**: {{orDash .unneededTimeSeconds}}
+**Scale down unready time (s)**:  {{orDash .unreadyTimeSeconds}}
+**Scale down utilization threshold**: {{orDash .utilizationThreshold}}
 {{- end}}
 {{- end}}
 {{- else}}

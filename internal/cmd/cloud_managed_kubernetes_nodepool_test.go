@@ -81,6 +81,34 @@ func (ms *MockSuite) TestManagedKubernetesNodepoolGetCmd(assert, require *td.T) 
 	))
 }
 
+// TestManagedKubernetesNodepoolGetCmdPartialState tests that absent values are shown as "-",
+// while 0 values are kept.
+func (ms *MockSuite) TestManagedKubernetesNodepoolGetCmdPartialState(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesNodepoolV2Endpoint+"/np-12345",
+		httpmock.NewStringResponder(200, `{
+			"id": "np-12345",
+			"resourceStatus": "CREATING",
+			"currentState": {
+				"desiredNodes": 0,
+				"autoscaler": {"enabled": true, "minNodes": 0, "maxNodes": 5, "scaleDown": {"utilizationThreshold": 0}}
+			},
+			"targetSpec": {"name": "nodepool1"}
+		}`).Once())
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "nodepool", "get", "kube-12345", "np-12345", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(cleanWhitespacesHelper(out), td.All(
+		td.Contains("nodepool1"),
+		td.Contains("**Billing type**:      -"),
+		td.Contains("**Desired nodes**:    0"),
+		td.Contains("**Min nodes**: 0"),
+		td.Contains("**Scale down unneeded time (s)**: -"),
+		td.Contains("**Scale down utilization threshold**: 0"),
+		td.Not(td.Contains("no value")),
+	))
+}
+
 func (ms *MockSuite) TestManagedKubernetesNodepoolCreateCmd(assert, require *td.T) {
 	httpmock.RegisterMatcherResponder(http.MethodPost, managedKubernetesNodepoolV2Endpoint,
 		tdhttpmock.JSONBody(td.JSON(`{

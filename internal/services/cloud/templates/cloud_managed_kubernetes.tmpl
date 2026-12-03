@@ -2,13 +2,16 @@
 =======
 {{- $current := .Result.currentState}}
 {{- $target := .Result.targetSpec}}
+{{- $name := ""}}
+{{- with $target}}{{with .name}}{{$name = .}}{{end}}{{end}}
+{{- with $current}}{{with .name}}{{$name = .}}{{end}}{{end}}
 
-{{with $current}}_{{.name}}_{{else with $target}}_{{.name}}_{{end}}
+{{with $name}}_{{.}}_{{end}}
 
 ## General information
 {{with $current}}
-**Region**:        {{.region}}
-**Plan**:          {{.plan}}
+**Region**:        {{orDash .region}}
+**Plan**:          {{orDash .plan}}
 {{- end}}
 **Status**:        {{.Result.resourceStatus}}
 **Creation date**: {{.Result.createdAt}}
@@ -16,8 +19,8 @@
 
 ## Cluster state
 {{with $current}}
-**Version**:            {{.version}}
-**Deployed version**:   {{.deployedVersion}}
+**Version**:            {{orDash .version}}
+**Deployed version**:   {{orDash .deployedVersion}}
 {{- end}}
 {{- with $target}}
 {{- with .version}}
@@ -39,7 +42,9 @@
 {{- end}}
 {{- end}}
 {{- with .authentication}}
+{{- if and .oidc .oidc.issuerUrl}}
 **Authentication**:     {{.type}}
+{{- end}}
 {{- end}}
 {{- with .apiServer}}
 {{- with .access}}
@@ -93,6 +98,7 @@
 {{- end}}
 {{- with .authentication}}
 {{- with .oidc}}
+{{- if .issuerUrl}}
 
 ## OIDC
 
@@ -105,6 +111,7 @@
 **Required claims**: {{with .requiredClaim}}{{join .}}{{else}}-{{end}}
 **Signing algs**:    {{with .signingAlgs}}{{join .}}{{else}}-{{end}}
 **CA content**:      {{if .caContent}}set{{else}}-{{end}}
+{{- end}}
 {{- end}}
 {{- end}}
 {{- end}}

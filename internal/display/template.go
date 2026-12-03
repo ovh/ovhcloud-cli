@@ -43,6 +43,13 @@ var (
 			t, err := strconv.ParseFloat(fmt.Sprint(total), 64)
 			return fmt.Sprintf("%.*f%%", decimals, v/t*100), err
 		},
+		// orDash shows "-" for an absent or null value, but keeps 0 and false (unlike `or`).
+		"orDash": func(value any) any {
+			if value == nil {
+				return "-"
+			}
+			return value
+		},
 		"toTitle": cases.Title(language.English).String,
 		"toUpper": strings.ToUpper,
 		"toLower": strings.ToLower,

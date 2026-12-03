@@ -130,10 +130,6 @@ var (
 		TargetSpec ManagedKubernetesNodepoolTargetSpec `json:"targetSpec,omitzero"`
 	}
 
-	// ManagedKubernetesForceAction indicates whether to force an action
-	// It is set by a command line flag
-	ManagedKubernetesForceAction bool
-
 	// Filters of the node listing, set by command line flags.
 	ManagedKubernetesNodeIncludeDeleted bool
 	ManagedKubernetesNodeResourceStatus string
@@ -624,9 +620,7 @@ func RestartManagedKubernetes(_ *cobra.Command, args []string) {
 	}
 
 	endpoint := managedKubernetesEndpoint(managedKubernetesClusterEndpointFormat, projectID, args[0]) + "/restart"
-	if err := httpLib.Client.Post(endpoint, map[string]any{
-		"force": ManagedKubernetesForceAction,
-	}, nil); err != nil {
+	if err := httpLib.Client.Post(endpoint, nil, nil); err != nil {
 		display.OutputError(&flags.OutputFormatConfig, "failed to restart Kubernetes cluster: %s", err)
 		return
 	}

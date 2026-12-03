@@ -96,6 +96,32 @@ func (ms *MockSuite) TestManagedKubernetesGetCmd(assert, require *td.T) {
 	))
 }
 
+// TestManagedKubernetesGetCmdPartialState tests a cluster being created: the name falls back to
+// the target spec, absent values are shown as "-" and the empty OIDC block is hidden.
+func (ms *MockSuite) TestManagedKubernetesGetCmdPartialState(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesV2Endpoint+"/kube-12345",
+		httpmock.NewStringResponder(200, `{
+			"id": "kube-12345",
+			"resourceStatus": "CREATING",
+			"currentState": {
+				"name": null,
+				"region": "GRA11",
+				"authentication": {"type": "OIDC", "oidc": {"clientId": "", "issuerUrl": ""}}
+			},
+			"targetSpec": {"name": "test-kube"}
+		}`).Once())
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "get", "kube-12345", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(cleanWhitespacesHelper(out), td.All(
+		td.Contains("test-kube"),
+		td.Contains("**Deployed version**:   -"),
+		td.Not(td.Contains("no value")),
+		td.Not(td.Contains("OIDC")),
+	))
+}
+
 //
 // CREATION TESTS
 //
@@ -619,6 +645,32 @@ func (ms *MockSuite) TestManagedKubernetesEditCmd(assert, require *td.T) {
 	assert.Contains(out, "updated successfully")
 }
 
+// TestManagedKubernetesEditCmdEmptyOidc tests that a cluster returned with an empty OIDC block
+// can still be edited. The authentication block is not checked: it is echoed from the fetched cluster.
+func (ms *MockSuite) TestManagedKubernetesEditCmdEmptyOidc(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesV2Endpoint+"/kube-12345",
+		httpmock.NewStringResponder(200, `{
+			"id": "kube-12345",
+			"checksum": "abc123",
+			"targetSpec": {
+				"name": "old-name",
+				"authentication": {"type": "OIDC", "oidc": {"clientId": "", "issuerUrl": ""}}
+			}
+		}`).Once())
+
+	httpmock.RegisterMatcherResponder(http.MethodPut, managedKubernetesV2Endpoint+"/kube-12345",
+		tdhttpmock.JSONBody(td.JSON(`{"checksum": "abc123", "targetSpec": $1}`,
+			td.SuperMapOf(map[string]any{"name": "new-name"}, nil))),
+		httpmock.NewStringResponder(200, ``).Once())
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "edit", "kube-12345",
+		"--cloud-project", "fakeProjectID",
+		"--name", "new-name")
+
+	require.CmpNoError(err)
+	assert.Contains(out, "updated successfully")
+}
+
 // TestManagedKubernetesEditCmdReplacesLists tests that a list flag replaces the current list
 // instead of being appended to it.
 func (ms *MockSuite) TestManagedKubernetesEditCmdReplacesLists(assert, require *td.T) {
@@ -690,11 +742,12 @@ func (ms *MockSuite) TestManagedKubernetesConfigResetCmd(assert, require *td.T) 
 //
 
 func (ms *MockSuite) TestManagedKubernetesRestartCmd(assert, require *td.T) {
+	// The API rejects any body on this route.
 	httpmock.RegisterMatcherResponder(http.MethodPost, managedKubernetesV2Endpoint+"/kube-12345/restart",
-		tdhttpmock.JSONBody(td.JSON(`{"force": true}`)),
+		tdhttpmock.Body(td.Empty()),
 		httpmock.NewStringResponder(200, `{}`).Once())
 
-	out, err := cmd.Execute("cloud", "managed-kubernetes", "restart", "kube-12345", "--cloud-project", "fakeProjectID", "--force")
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "restart", "kube-12345", "--cloud-project", "fakeProjectID")
 
 	require.CmpNoError(err)
 	assert.String(out, `⚡️ Kubernetes cluster restarting…`)
@@ -732,6 +785,21 @@ func (ms *MockSuite) TestManagedKubernetesTaskGetCmd(assert, require *td.T) {
 
 	require.CmpNoError(err)
 	assert.Cmp(json.RawMessage(out), td.JSON(`{"id": "task-1", "type": "ClusterCreate", "status": "DONE"}`))
+}
+
+// TestManagedKubernetesTaskGetTextCmdPending tests that the dates of a task not started yet are shown as "-".
+func (ms *MockSuite) TestManagedKubernetesTaskGetTextCmdPending(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesV2Endpoint+"/kube-12345/task/task-1",
+		httpmock.NewStringResponder(200, `{"id": "task-1", "type": "ClusterCreate", "status": "PENDING", "startedAt": null}`).Once())
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "task", "get", "kube-12345", "task-1", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(cleanWhitespacesHelper(out), td.All(
+		td.Contains("**Start date**:    -"),
+		td.Contains("**End date**:      -"),
+		td.Not(td.Contains("no value")),
+	))
 }
 
 func (ms *MockSuite) TestManagedKubernetesEventListCmd(assert, require *td.T) {

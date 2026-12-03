@@ -89,6 +89,26 @@ func (ms *MockSuite) TestManagedKubernetesNodeListCmdWithFilters(assert, require
 }
 
 // Get a node.
+// TestManagedKubernetesNodeGetCmdCreating tests that the values of a node not deployed yet are shown as "-".
+func (ms *MockSuite) TestManagedKubernetesNodeGetCmdCreating(assert, require *td.T) {
+	httpmock.RegisterResponder("GET", "https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedKubernetes/MyMksID-12345/nodepool/MyNodePool/node/MyNodeID",
+		httpmock.NewStringResponder(200, `{
+			"id": "MyNodeID",
+			"resourceStatus": "CREATING",
+			"currentState": {"name": "nodepool1-node-abcdef", "flavor": "b3-8", "nodePoolId": "MyNodePool", "instanceId": null, "upToDate": false}
+		}`).Once())
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "node", "get", "MyMksID-12345", "MyNodePool", "MyNodeID", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(cleanWhitespacesHelper(out), td.All(
+		td.Contains("**Instance ID**:     -"),
+		td.Contains("**Deployment date**: -"),
+		td.Contains("**Version**:    -"),
+		td.Not(td.Contains("no value")),
+	))
+}
+
 func (ms *MockSuite) TestManagedKubernetesNodeGetCmd(assert, require *td.T) {
 	httpmock.RegisterResponder("GET", "https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedKubernetes/MyMksID-12345/nodepool/MyNodePool/node/MyNodeID",
 		httpmock.NewStringResponder(200, `

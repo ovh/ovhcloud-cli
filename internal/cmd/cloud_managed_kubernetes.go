@@ -340,7 +340,6 @@ func initManagedKubernetesCommand(cloudCmd *cobra.Command) {
 		Run:               cloud.RestartManagedKubernetes,
 		Args:              cobra.ExactArgs(1),
 	}
-	managedKubernetesRestartCmd.Flags().BoolVar(&cloud.ManagedKubernetesForceAction, "force", false, "Force restart the Kubernetes cluster (will create a slight downtime)")
 	managedKubernetesCmd.AddCommand(managedKubernetesRestartCmd)
 
 	cloudCmd.AddCommand(managedKubernetesCmd)

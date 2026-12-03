@@ -8,9 +8,9 @@ _{{index .Result "message"}}_
 **Type**:          {{index .Result "type"}}
 **Status**:        {{index .Result "status"}}
 **Creation date**: {{index .Result "createdAt"}}
-**Start date**:    {{index .Result "startedAt"}}
+**Start date**:    {{orDash (index .Result "startedAt")}}
 **Update date**:   {{index .Result "updatedAt"}}
-**End date**:      {{index .Result "finishedAt"}}
+**End date**:      {{orDash (index .Result "finishedAt")}}
 {{with index .Result "progress"}}
 ## Progress
 

@@ -9,9 +9,9 @@ _{{.name}}_
 ## General information
 {{with $current}}
 **Flavor**:          {{.flavor}}
-**Instance ID**:     {{.instanceId}}
+**Instance ID**:     {{orDash .instanceId}}
 **Nodepool ID**:     {{.nodePoolId}}
-**Deployment date**: {{.deployedAt}}
+**Deployment date**: {{orDash .deployedAt}}
 {{- end}}
 **Creation date**:   {{.Result.createdAt}}
 **Update date**:     {{.Result.updatedAt}}
@@ -23,7 +23,7 @@ _{{.name}}_
 
 ## Node state
 {{with $current}}
-**Version**:    {{.version}}
+**Version**:    {{orDash .version}}
 {{- end}}
 **Status**:     {{.Result.resourceStatus}}
 {{- with $current}}

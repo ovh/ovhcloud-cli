@@ -9,8 +9,7 @@ ovhcloud cloud managed-kubernetes restart <cluster_id> [flags]
 ### Options
 
 ```
-      --force   Force restart the Kubernetes cluster (will create a slight downtime)
-  -h, --help    help for restart
+  -h, --help   help for restart
 ```
 
 ### Options inherited from parent commands
