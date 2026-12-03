@@ -91,7 +91,7 @@ func (ms *MockSuite) TestManagedKubernetesNodepoolCreateCmd(assert, require *td.
 				"billingType": "MONTHLY",
 				"nodeConfig": {"flavor": "b3-8", "attachFloatingIp": {"enabled": true}},
 				"antiAffinity": {"enabled": true},
-				"autoscaler": {"enabled": true, "minNodes": 0, "maxNodes": 5, "scaleDown": {"utilizationThreshold": 0.4}},
+				"autoscaler": {"enabled": true, "minNodes": 0, "maxNodes": 5, "scaleDown": {"utilizationThreshold": 0.4, "unneededTimeSeconds": 0}},
 				"template": {
 					"spec": {"taints": [{"key": "k", "value": "v", "effect": "NoSchedule"}], "unschedulable": false}
 				}
@@ -112,6 +112,7 @@ func (ms *MockSuite) TestManagedKubernetesNodepoolCreateCmd(assert, require *td.
 		"--autoscaler-min-nodes", "0",
 		"--autoscaler-max-nodes", "5",
 		"--autoscaler-scale-down-utilization-threshold", "0.4",
+		"--autoscaler-scale-down-unneeded-time-seconds", "0",
 		"--template-taints", "k=v:NoSchedule",
 		"--template-unschedulable=false")
 

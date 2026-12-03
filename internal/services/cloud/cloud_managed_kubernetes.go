@@ -384,9 +384,9 @@ type (
 
 	// ManagedKubernetesAutoscalerScaleDown tunes when the autoscaler removes nodes.
 	ManagedKubernetesAutoscalerScaleDown struct {
-		UnneededTimeSeconds  int     `json:"unneededTimeSeconds,omitempty"`
-		UnreadyTimeSeconds   int     `json:"unreadyTimeSeconds,omitempty"`
-		UtilizationThreshold float64 `json:"utilizationThreshold,omitempty"`
+		UnneededTimeSeconds  *int     `json:"unneededTimeSeconds,omitempty"`
+		UnreadyTimeSeconds   *int     `json:"unreadyTimeSeconds,omitempty"`
+		UtilizationThreshold *float64 `json:"utilizationThreshold,omitempty"`
 	}
 
 	// ManagedKubernetesNodeConfig configures the instances backing the nodes.
@@ -526,7 +526,6 @@ func CreateManagedKubernetes(cmd *cobra.Command, args []string) {
 		managedKubernetesCreationSpec(),
 		assets.CloudV2OpenapiSchema,
 		[]string{
-			"targetSpec.name",
 			"targetSpec.region",
 			"targetSpec.plan",
 		})

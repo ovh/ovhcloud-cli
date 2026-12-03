@@ -139,6 +139,30 @@ func (ms *MockSuite) TestManagedKubernetesCreateCmd(assert, require *td.T) {
 	}
 }
 
+// TestManagedKubernetesCreateCmdWithoutName tests that the name is optional, the API generating one.
+func (ms *MockSuite) TestManagedKubernetesCreateCmdWithoutName(assert, require *td.T) {
+	httpmock.RegisterMatcherResponder(http.MethodPost, managedKubernetesV2Endpoint,
+		tdhttpmock.JSONBody(td.JSON(`{
+			"targetSpec": {
+				"cni": {"type": "CANAL"},
+				"network": {"type": "PUBLIC"},
+				"plan": "FREE",
+				"region": "GRA11"
+			}
+		}`)),
+		httpmock.NewStringResponder(200, `{"id": "kube-12345"}`).Once())
+
+	out, err := cmd.Execute(
+		"cloud", "managed-kubernetes", "create",
+		"--cloud-project", "fakeProjectID",
+		"--region", "GRA11",
+		"--plan", "FREE",
+	)
+
+	require.CmpNoError(err)
+	assert.String(out, `✅ Cluster created successfully (id: kube-12345)`)
+}
+
 // TestManagedKubernetesCreateCmdUnknownPlanKeepsCniUnset tests that a plan the CLI does
 // not know about is sent as-is, letting the API report the real problem.
 func (ms *MockSuite) TestManagedKubernetesCreateCmdUnknownPlanKeepsCniUnset(assert, require *td.T) {
@@ -796,6 +820,28 @@ func (ms *MockSuite) TestManagedKubernetesUsageEtcdTextCmd(assert, require *td.T
 
 	require.CmpNoError(err)
 	assert.Contains(out, "1.25 MiB / 8 GiB")
+}
+
+func (ms *MockSuite) TestManagedKubernetesUsageEtcdTextCmdWithoutUsed(assert, require *td.T) {
+	// The API omits "used" when the backend reports no usage.
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesV2Endpoint+"/kube-12345/usage/etcd",
+		httpmock.NewStringResponder(200, `{"limit": 8589934592}`).Once())
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "usage", "etcd", "kube-12345", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Contains(out, "unknown / 8 GiB")
+}
+
+func (ms *MockSuite) TestManagedKubernetesUsageEtcdTextCmdZeroUsed(assert, require *td.T) {
+	// A zero usage is a real value, not a missing one.
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesV2Endpoint+"/kube-12345/usage/etcd",
+		httpmock.NewStringResponder(200, `{"used": 0, "limit": 8589934592}`).Once())
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "usage", "etcd", "kube-12345", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Contains(out, "**Usage**: 0 / 8 GiB (0.00%)")
 }
 
 func (ms *MockSuite) TestManagedKubernetesVersionCapabilitiesCmd(assert, require *td.T) {

@@ -36,6 +36,9 @@ var (
 	autoscalerEnabled       bool
 	autoscalerMaxNodes      int
 	autoscalerMinNodes      int
+	scaleDownUnneededTime   int
+	scaleDownUnreadyTime    int
+	scaleDownUtilization    float64
 	antiAffinityEnabled     bool
 	attachFloatingIpEnabled bool
 	templateUnschedulable   bool
@@ -683,9 +686,9 @@ func setManagedKubernetesNodepoolMutableFlags(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&autoscalerEnabled, "autoscaler-enabled", false, "Enable node autoscaling")
 	cmd.Flags().IntVar(&autoscalerMinNodes, "autoscaler-min-nodes", 0, "Minimum number of nodes the autoscaler maintains")
 	cmd.Flags().IntVar(&autoscalerMaxNodes, "autoscaler-max-nodes", 0, "Maximum number of nodes the autoscaler provisions")
-	cmd.Flags().IntVar(&spec.Autoscaler.ScaleDown.UnneededTimeSeconds, "autoscaler-scale-down-unneeded-time-seconds", 0, "Time in seconds a node must stay below the utilization threshold before it is removed")
-	cmd.Flags().IntVar(&spec.Autoscaler.ScaleDown.UnreadyTimeSeconds, "autoscaler-scale-down-unready-time-seconds", 0, "Time in seconds an unready node is kept before it is removed")
-	cmd.Flags().Float64Var(&spec.Autoscaler.ScaleDown.UtilizationThreshold, "autoscaler-scale-down-utilization-threshold", 0, "Node utilization ratio (between 0 and 1) below which a node becomes a scale-down candidate")
+	cmd.Flags().IntVar(&scaleDownUnneededTime, "autoscaler-scale-down-unneeded-time-seconds", 0, "Time in seconds a node must stay below the utilization threshold before it is removed")
+	cmd.Flags().IntVar(&scaleDownUnreadyTime, "autoscaler-scale-down-unready-time-seconds", 0, "Time in seconds an unready node is kept before it is removed")
+	cmd.Flags().Float64Var(&scaleDownUtilization, "autoscaler-scale-down-utilization-threshold", 0, "Node utilization ratio (between 0 and 1) below which a node becomes a scale-down candidate")
 
 	// Node template
 	cmd.Flags().StringToStringVar(&spec.Template.Metadata.Annotations, "template-annotations", nil, "Annotations to apply to each node")
@@ -704,6 +707,9 @@ func managedKubernetesNodepoolPreRunE(cmd *cobra.Command, _ []string) error {
 	spec.Autoscaler.Enabled = flagValueIfSet(cmd, "autoscaler-enabled", &autoscalerEnabled)
 	spec.Autoscaler.MinNodes = flagValueIfSet(cmd, "autoscaler-min-nodes", &autoscalerMinNodes)
 	spec.Autoscaler.MaxNodes = flagValueIfSet(cmd, "autoscaler-max-nodes", &autoscalerMaxNodes)
+	spec.Autoscaler.ScaleDown.UnneededTimeSeconds = flagValueIfSet(cmd, "autoscaler-scale-down-unneeded-time-seconds", &scaleDownUnneededTime)
+	spec.Autoscaler.ScaleDown.UnreadyTimeSeconds = flagValueIfSet(cmd, "autoscaler-scale-down-unready-time-seconds", &scaleDownUnreadyTime)
+	spec.Autoscaler.ScaleDown.UtilizationThreshold = flagValueIfSet(cmd, "autoscaler-scale-down-utilization-threshold", &scaleDownUtilization)
 	spec.AntiAffinity.Enabled = flagValueIfSet(cmd, "anti-affinity-enabled", &antiAffinityEnabled)
 	spec.NodeConfig.AttachFloatingIp.Enabled = flagValueIfSet(cmd, "attach-floating-ip", &attachFloatingIpEnabled)
 	spec.Template.Spec.Unschedulable = flagValueIfSet(cmd, "template-unschedulable", &templateUnschedulable)
