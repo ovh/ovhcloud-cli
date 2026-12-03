@@ -288,6 +288,10 @@ BINARY=ovhcloud
 FORMAT=tar.gz
 OS=$(uname_os)
 ARCH=$(uname -m)
+# release archives name 64-bit ARM "arm64", while Linux reports "aarch64"
+case "$ARCH" in
+	aarch64) ARCH=arm64 ;;
+esac
 PREFIX="$OWNER/$REPO"
 
 # use in logging routines
