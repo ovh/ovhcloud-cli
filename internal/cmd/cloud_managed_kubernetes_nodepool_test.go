@@ -109,6 +109,35 @@ func (ms *MockSuite) TestManagedKubernetesNodepoolGetCmdPartialState(assert, req
 	))
 }
 
+// TestManagedKubernetesNodepoolGetCmdTaintWithoutValue tests that a taint without a value is shown
+// in kubectl syntax (key:effect), and that an empty label list is shown as [].
+func (ms *MockSuite) TestManagedKubernetesNodepoolGetCmdTaintWithoutValue(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesNodepoolV2Endpoint+"/np-12345",
+		httpmock.NewStringResponder(200, `{
+			"id": "np-12345",
+			"resourceStatus": "READY",
+			"currentState": {
+				"name": "nodepool1",
+				"template": {
+					"metadata": {"labels": {}},
+					"spec": {"taints": [{"key": "dedicated", "effect": "NoSchedule"}]}
+				}
+			},
+			"targetSpec": {"name": "nodepool1"}
+		}`).Once())
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "nodepool", "get", "kube-12345", "np-12345", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(cleanWhitespacesHelper(out), td.All(
+		td.Contains("**Labels**: []"),
+		td.Contains("- dedicated:NoSchedule"),
+		td.Not(td.Contains("dedicated=")),
+		td.Contains("**Unschedulable**: -"),
+		td.Not(td.Contains("no value")),
+	))
+}
+
 func (ms *MockSuite) TestManagedKubernetesNodepoolCreateCmd(assert, require *td.T) {
 	httpmock.RegisterMatcherResponder(http.MethodPost, managedKubernetesNodepoolV2Endpoint,
 		tdhttpmock.JSONBody(td.JSON(`{
@@ -146,6 +175,71 @@ func (ms *MockSuite) TestManagedKubernetesNodepoolCreateCmd(assert, require *td.
 
 	require.CmpNoError(err)
 	assert.String(out, `✅ Node pool created successfully (id: np-12345)`)
+}
+
+func (ms *MockSuite) TestManagedKubernetesNodepoolCreateWaitCmd(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodPost, managedKubernetesNodepoolV2Endpoint,
+		httpmock.NewStringResponder(200, `{"id": "np-12345", "currentTasks": [{"id": "task-1", "status": "PENDING"}]}`).Once())
+	// A task in ERROR fails the wait with the task errors
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesNodepoolV2Endpoint+"/np-12345/task/task-1",
+		httpmock.NewStringResponder(200, `{"id": "task-1", "type": "NODEPOOL_CREATE", "status": "ERROR", "errors": [{"message": "quota exceeded"}]}`))
+
+	_, err := cmd.Execute("cloud", "managed-kubernetes", "nodepool", "create", "kube-12345",
+		"--cloud-project", "fakeProjectID",
+		"--flavor", "b3-8",
+		"--wait")
+
+	require.CmpError(err)
+	assert.Contains(err.Error(), "task task-1 failed: NODEPOOL_CREATE: quota exceeded")
+}
+
+func (ms *MockSuite) TestManagedKubernetesNodepoolEditWaitCmd(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesNodepoolV2Endpoint+"/np-12345",
+		httpmock.NewStringResponder(200, `{"id": "np-12345", "checksum": "abc123", "targetSpec": {"desiredNodes": 3}}`).Once())
+	// The task to wait for comes from the PUT answer
+	httpmock.RegisterResponder(http.MethodPut, managedKubernetesNodepoolV2Endpoint+"/np-12345",
+		httpmock.NewStringResponder(200, `{"id": "np-12345", "currentTasks": [{"id": "task-1", "status": "PENDING"}]}`).Once())
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesNodepoolV2Endpoint+"/np-12345/task/task-1",
+		httpmock.NewStringResponder(200, `{"id": "task-1", "status": "DONE"}`))
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "nodepool", "edit", "kube-12345", "np-12345",
+		"--cloud-project", "fakeProjectID",
+		"--desired-nodes", "4",
+		"--wait")
+
+	require.CmpNoError(err)
+	// Only the message of the end of the wait: two messages would break -o json
+	assert.String(out, "✅ Node pool np-12345 update done")
+}
+
+func (ms *MockSuite) TestManagedKubernetesNodepoolEditWaitErrorTaskCmd(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesNodepoolV2Endpoint+"/np-12345",
+		httpmock.NewStringResponder(200, `{"id": "np-12345", "checksum": "abc123", "targetSpec": {"desiredNodes": 3}}`).Once())
+	// The update task the PUT started is already in ERROR: it is waited for, not skipped
+	httpmock.RegisterResponder(http.MethodPut, managedKubernetesNodepoolV2Endpoint+"/np-12345",
+		httpmock.NewStringResponder(200, `{"id": "np-12345", "currentTasks": [{"id": "task-1", "status": "ERROR"}]}`).Once())
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesNodepoolV2Endpoint+"/np-12345/task/task-1",
+		httpmock.NewStringResponder(200, `{"id": "task-1", "type": "NODEPOOL_UPDATE", "status": "ERROR", "errors": [{"message": "invalid flavor"}]}`))
+
+	_, err := cmd.Execute("cloud", "managed-kubernetes", "nodepool", "edit", "kube-12345", "np-12345",
+		"--cloud-project", "fakeProjectID",
+		"--desired-nodes", "4",
+		"--wait")
+
+	require.CmpError(err)
+	assert.Contains(err.Error(), "task task-1 failed: NODEPOOL_UPDATE: invalid flavor")
+}
+
+func (ms *MockSuite) TestManagedKubernetesNodepoolEditWaitOnlyCmd(assert, require *td.T) {
+	// The project comes from the environment: --cloud-project would count as a parameter
+	assert.Setenv("OVH_CLOUD_PROJECT_SERVICE", "fakeProjectID")
+
+	// --wait alone gives nothing to edit: no request is sent
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "nodepool", "edit", "kube-12345", "np-12345",
+		"--wait")
+
+	require.CmpNoError(err)
+	assert.String(out, "🟠 No parameters given, nothing to edit")
 }
 
 // TestManagedKubernetesNodepoolCreateCmdEmpty tests that zero desired nodes is sent rather than omitted.
@@ -271,5 +365,80 @@ func (ms *MockSuite) TestManagedKubernetesNodepoolDeleteCmd(assert, require *td.
 	out, err := cmd.Execute("cloud", "managed-kubernetes", "nodepool", "delete", "kube-12345", "np-12345", "--cloud-project", "fakeProjectID")
 
 	require.CmpNoError(err)
+	assert.String(out, `✅ Node pool deletion requested`)
+}
+
+func (ms *MockSuite) TestManagedKubernetesNodepoolDeleteWaitCmd(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodDelete, managedKubernetesNodepoolV2Endpoint+"/np-12345",
+		httpmock.NewStringResponder(200, `{"id": "np-12345", "currentTasks": [{"id": "task-1", "status": "PENDING"}]}`).Once())
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesNodepoolV2Endpoint+"/np-12345/task/task-1",
+		httpmock.NewStringResponder(200, `{"id": "task-1", "status": "DONE"}`))
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "nodepool", "delete", "kube-12345", "np-12345", "--wait", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
 	assert.String(out, `✅ Node pool deleted successfully`)
+}
+
+func (ms *MockSuite) TestManagedKubernetesNodepoolDeleteWaitSkipsPreviousErrorTaskCmd(assert, require *td.T) {
+	// A node pool whose creation failed keeps the failed task in currentTasks: only the deletion task is awaited
+	httpmock.RegisterResponder(http.MethodDelete, managedKubernetesNodepoolV2Endpoint+"/np-12345",
+		httpmock.NewStringResponder(200, `{"id": "np-12345", "resourceStatus": "DELETING", "currentTasks": [
+			{"id": "task-create", "status": "ERROR", "type": "NODEPOOL_CREATE", "errors": [{"message": "Creation of the nodepool failed"}]},
+			{"id": "task-delete", "status": "PENDING", "type": "NODEPOOL_DELETE"}
+		]}`).Once())
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesNodepoolV2Endpoint+"/np-12345/task/task-delete",
+		httpmock.NewStringResponder(200, `{"id": "task-delete", "status": "DONE"}`))
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "nodepool", "delete", "kube-12345", "np-12345", "--wait", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.String(out, `✅ Node pool deleted successfully`)
+	assert.Cmp(httpmock.GetCallCountInfo()["GET "+managedKubernetesNodepoolV2Endpoint+"/np-12345/task/task-create"], 0)
+}
+
+func (ms *MockSuite) TestManagedKubernetesNodepoolDeleteWaitWithoutTaskCmd(assert, require *td.T) {
+	// No task in the answer means nothing to wait for: that is an error, not a silent success
+	httpmock.RegisterResponder(http.MethodDelete, managedKubernetesNodepoolV2Endpoint+"/np-12345",
+		httpmock.NewStringResponder(200, `{"id": "np-12345", "currentTasks": []}`).Once())
+
+	_, err := cmd.Execute("cloud", "managed-kubernetes", "nodepool", "delete", "kube-12345", "np-12345", "--wait", "--cloud-project", "fakeProjectID")
+
+	require.CmpError(err)
+	assert.Contains(err.Error(), "no task to wait for")
+}
+
+func (ms *MockSuite) TestManagedKubernetesNodepoolDeleteWaitInvalidTaskCmd(assert, require *td.T) {
+	// A malformed task fails before any task is polled, even after a valid one
+	for _, tc := range []struct {
+		task string
+		want string
+	}{
+		{task: `"task-2"`, want: "invalid task: task-2"},
+		{task: `{"status": "PENDING"}`, want: "task without id"},
+	} {
+		httpmock.RegisterResponder(http.MethodDelete, managedKubernetesNodepoolV2Endpoint+"/np-12345",
+			httpmock.NewStringResponder(200, `{"id": "np-12345", "currentTasks": [{"id": "task-1", "status": "PENDING"}, `+tc.task+`]}`).Once())
+
+		_, err := cmd.Execute("cloud", "managed-kubernetes", "nodepool", "delete", "kube-12345", "np-12345", "--wait", "--cloud-project", "fakeProjectID")
+
+		require.CmpError(err, tc.task)
+		assert.Contains(err.Error(), tc.want, tc.task)
+		assert.Cmp(httpmock.GetCallCountInfo()["GET "+managedKubernetesNodepoolV2Endpoint+"/np-12345/task/task-1"], 0, tc.task)
+		cmd.PostExecute()
+	}
+}
+
+func (ms *MockSuite) TestManagedKubernetesNodepoolDeleteWaitUnknownTaskStatusCmd(assert, require *td.T) {
+	// An unknown status fails at once instead of polling until the timeout
+	httpmock.RegisterResponder(http.MethodDelete, managedKubernetesNodepoolV2Endpoint+"/np-12345",
+		httpmock.NewStringResponder(200, `{"id": "np-12345", "currentTasks": [{"id": "task-1", "status": "PENDING"}]}`).Once())
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesNodepoolV2Endpoint+"/np-12345/task/task-1",
+		httpmock.NewStringResponder(200, `{"id": "task-1", "status": "CANCELLED"}`))
+
+	_, err := cmd.Execute("cloud", "managed-kubernetes", "nodepool", "delete", "kube-12345", "np-12345", "--wait", "--cloud-project", "fakeProjectID")
+
+	require.CmpError(err)
+	assert.Contains(err.Error(), `task task-1 has an unknown status "CANCELLED"`)
+	assert.Cmp(httpmock.GetCallCountInfo()["GET "+managedKubernetesNodepoolV2Endpoint+"/np-12345/task/task-1"], 1)
 }

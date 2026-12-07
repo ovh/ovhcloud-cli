@@ -27,6 +27,7 @@ ovhcloud cloud managed-kubernetes nodepool edit <cluster_id> <nodepool_id> [flag
       --template-labels stringToString                      Labels to apply to each node (default [])
       --template-taints strings                             Taints to apply to each node in key[=value]:effect format (effect: NoExecute, NoSchedule, PreferNoSchedule)
       --template-unschedulable                              Mark the nodes as unschedulable
+      --wait                                                Wait for the node pool to be ready before exiting
 ```
 
 ### Options inherited from parent commands

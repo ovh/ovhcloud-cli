@@ -72,4 +72,12 @@ func TestPercent(t *testing.T) {
 	got, err = percent(1, 4, 0)
 	td.CmpNoError(t, err)
 	td.Cmp(t, got, "25%")
+
+	got, err = percent(0, json.Number("0"), 2)
+	td.CmpNoError(t, err)
+	td.Cmp(t, got, "-")
+
+	got, err = percent(5, 0, 2)
+	td.CmpNoError(t, err)
+	td.Cmp(t, got, "-")
 }

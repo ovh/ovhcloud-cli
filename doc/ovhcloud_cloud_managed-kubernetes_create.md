@@ -104,6 +104,7 @@ ovhcloud cloud managed-kubernetes create [flags]
       --region string                                         Region for the Kubernetes cluster (required)
       --replace                                               Replace parameters file if it already exists
       --version string                                        Kubernetes version (a minor version such as '1.34' is only accepted at creation time, which defaults to the latest supported version if omitted)
+      --wait                                                  Wait for the cluster to be ready before exiting
 ```
 
 ### Options inherited from parent commands

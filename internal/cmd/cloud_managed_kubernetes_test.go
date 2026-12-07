@@ -165,6 +165,34 @@ func (ms *MockSuite) TestManagedKubernetesCreateCmd(assert, require *td.T) {
 	}
 }
 
+func (ms *MockSuite) TestManagedKubernetesCreateWaitCmd(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodPost, managedKubernetesV2Endpoint,
+		httpmock.NewStringResponder(200, `{"id": "kube-12345", "currentTasks": [{"id": "task-1", "status": "PENDING"}]}`).Once())
+	// The wait polls the task the API answered with, until it is DONE
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesV2Endpoint+"/kube-12345/task/task-1",
+		httpmock.ResponderFromMultipleResponses([]*http.Response{
+			httpmock.NewStringResponse(200, `{"id": "task-1", "status": "RUNNING"}`),
+			httpmock.NewStringResponse(200, `{"id": "task-1", "status": "DONE"}`),
+		}))
+	// Once the task is DONE, the created cluster is fetched for the details
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesV2Endpoint+"/kube-12345",
+		httpmock.NewStringResponder(200, `{"id": "kube-12345", "resourceStatus": "READY"}`).Once())
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "create",
+		"--cloud-project", "fakeProjectID",
+		"--region", "GRA11",
+		"--plan", "FREE",
+		"--wait",
+		"-o", "json")
+
+	require.CmpNoError(err)
+	assert.Cmp(json.RawMessage(out), td.JSON(`{
+		"message": "✅ Cluster kube-12345 created successfully",
+		"details": {"id": "kube-12345", "resourceStatus": "READY"}
+	}`))
+	assert.Cmp(httpmock.GetCallCountInfo()["GET "+managedKubernetesV2Endpoint+"/kube-12345/task/task-1"], 2)
+}
+
 // TestManagedKubernetesCreateCmdWithoutName tests that the name is optional, the API generating one.
 func (ms *MockSuite) TestManagedKubernetesCreateCmdWithoutName(assert, require *td.T) {
 	httpmock.RegisterMatcherResponder(http.MethodPost, managedKubernetesV2Endpoint,
@@ -645,22 +673,20 @@ func (ms *MockSuite) TestManagedKubernetesEditCmd(assert, require *td.T) {
 	assert.Contains(out, "updated successfully")
 }
 
-// TestManagedKubernetesEditCmdEmptyOidc tests that a cluster returned with an empty OIDC block
-// can still be edited. The authentication block is not checked: it is echoed from the fetched cluster.
-func (ms *MockSuite) TestManagedKubernetesEditCmdEmptyOidc(assert, require *td.T) {
+// TestManagedKubernetesEditCmdWithoutOidc tests that editing a cluster without OIDC, which the API
+// returns without an authentication block, sends no authentication block.
+func (ms *MockSuite) TestManagedKubernetesEditCmdWithoutOidc(assert, require *td.T) {
 	httpmock.RegisterResponder(http.MethodGet, managedKubernetesV2Endpoint+"/kube-12345",
 		httpmock.NewStringResponder(200, `{
 			"id": "kube-12345",
 			"checksum": "abc123",
 			"targetSpec": {
-				"name": "old-name",
-				"authentication": {"type": "OIDC", "oidc": {"clientId": "", "issuerUrl": ""}}
+				"name": "old-name"
 			}
 		}`).Once())
 
 	httpmock.RegisterMatcherResponder(http.MethodPut, managedKubernetesV2Endpoint+"/kube-12345",
-		tdhttpmock.JSONBody(td.JSON(`{"checksum": "abc123", "targetSpec": $1}`,
-			td.SuperMapOf(map[string]any{"name": "new-name"}, nil))),
+		tdhttpmock.JSONBody(td.JSON(`{"checksum": "abc123", "targetSpec": {"name": "new-name"}}`)),
 		httpmock.NewStringResponder(200, ``).Once())
 
 	out, err := cmd.Execute("cloud", "managed-kubernetes", "edit", "kube-12345",
@@ -708,6 +734,22 @@ func (ms *MockSuite) TestManagedKubernetesDeleteCmd(assert, require *td.T) {
 		httpmock.NewStringResponder(200, ``).Once())
 
 	out, err := cmd.Execute("cloud", "managed-kubernetes", "delete", "kube-12345", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.String(out, `✅ Cluster deletion requested`)
+}
+
+func (ms *MockSuite) TestManagedKubernetesDeleteWaitCmd(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodDelete, managedKubernetesV2Endpoint+"/kube-12345",
+		httpmock.NewStringResponder(200, `{"id": "kube-12345", "currentTasks": [{"id": "task-1", "status": "PENDING"}]}`).Once())
+	// The task goes away with the deleted cluster: its 404 means the deletion is over
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesV2Endpoint+"/kube-12345/task/task-1",
+		httpmock.ResponderFromMultipleResponses([]*http.Response{
+			httpmock.NewStringResponse(200, `{"id": "task-1", "status": "RUNNING"}`),
+			httpmock.NewStringResponse(404, `{"class":"Client::NotFound","message":"cluster not found"}`),
+		}))
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "delete", "kube-12345", "--wait", "--cloud-project", "fakeProjectID")
 
 	require.CmpNoError(err)
 	assert.String(out, `✅ Cluster deleted successfully`)

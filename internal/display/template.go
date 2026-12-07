@@ -41,7 +41,11 @@ var (
 				return "", err
 			}
 			t, err := strconv.ParseFloat(fmt.Sprint(total), 64)
-			return fmt.Sprintf("%.*f%%", decimals, v/t*100), err
+			if err != nil || t == 0 {
+				// A zero total has no meaningful ratio: show "-" rather than NaN% or +Inf%.
+				return "-", err
+			}
+			return fmt.Sprintf("%.*f%%", decimals, v/t*100), nil
 		},
 		// orDash shows "-" for an absent or null value, but keeps 0 and false (unlike `or`).
 		"orDash": func(value any) any {

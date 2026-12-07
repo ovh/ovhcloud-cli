@@ -78,13 +78,15 @@ func initManagedKubernetesCommand(cloudCmd *cobra.Command) {
 	managedKubernetesCmd.AddCommand(getManagedKubernetesEditCmd())
 
 	// Command to delete a Kubernetes cluster
-	managedKubernetesCmd.AddCommand(&cobra.Command{
+	managedKubernetesDeleteCmd := &cobra.Command{
 		Use:               "delete <cluster_id>",
 		Short:             "Delete the given Kubernetes cluster",
 		ValidArgsFunction: completion.CloudResources(cloud.ManagedKubernetesV2EndpointFormat),
 		Run:               cloud.DeleteManagedKubernetes,
 		Args:              cobra.ExactArgs(1),
-	})
+	}
+	managedKubernetesDeleteCmd.Flags().BoolVar(&flags.WaitForTask, "wait", false, "Wait for the cluster to be deleted before exiting")
+	managedKubernetesCmd.AddCommand(managedKubernetesDeleteCmd)
 
 	kubeConfigCmd := &cobra.Command{
 		Use:   "kubeconfig",
@@ -159,13 +161,15 @@ func initManagedKubernetesCommand(cloudCmd *cobra.Command) {
 
 	nodepoolCmd.AddCommand(getManagedKubernetesNodepoolEditCmd())
 
-	nodepoolCmd.AddCommand(&cobra.Command{
+	nodepoolDeleteCmd := &cobra.Command{
 		Use:               "delete <cluster_id> <nodepool_id>",
 		Short:             "Delete the given Kubernetes node pool",
 		ValidArgsFunction: completion.CloudResourceWithChild(cloud.ManagedKubernetesV2EndpointFormat, cloud.ManagedKubernetesNodepoolsEndpointFormat),
 		Run:               cloud.DeleteManagedKubernetesNodepool,
 		Args:              cobra.ExactArgs(2),
-	})
+	}
+	nodepoolDeleteCmd.Flags().BoolVar(&flags.WaitForTask, "wait", false, "Wait for the node pool to be deleted before exiting")
+	nodepoolCmd.AddCommand(nodepoolDeleteCmd)
 
 	nodepoolCmd.AddCommand(getManagedKubernetesNodepoolCreateCmd())
 
@@ -424,6 +428,7 @@ There are three ways to define the creation parameters:
 	})
 	addInteractiveEditorFlag(managedKubernetesCreateCmd)
 	markFlagsMutuallyExclusive(managedKubernetesCreateCmd, "from-file", "editor")
+	managedKubernetesCreateCmd.Flags().BoolVar(&flags.WaitForTask, "wait", false, "Wait for the cluster to be ready before exiting")
 
 	return managedKubernetesCreateCmd
 }
@@ -442,6 +447,7 @@ func getManagedKubernetesEditCmd() *cobra.Command {
 
 	setPreRunE(managedKubernetesEditCmd, managedKubernetesPreRunE)
 	addInteractiveEditorFlag(managedKubernetesEditCmd)
+	managedKubernetesEditCmd.Flags().BoolVar(&flags.WaitForTask, "wait", false, "Wait for the cluster to be ready before exiting")
 
 	return managedKubernetesEditCmd
 }
@@ -555,7 +561,8 @@ func managedKubernetesPreRunE(cmd *cobra.Command, _ []string) error {
 	// The OIDC payload is only accepted along with its authentication variant.
 	spec.Authentication.Type = ""
 	cmd.Flags().Visit(func(f *pflag.Flag) {
-		if strings.HasPrefix(f.Name, "oidc-") {
+		// Visit also lists flags set by a previous Execute and reset since (tests), so check Changed.
+		if f.Changed && strings.HasPrefix(f.Name, "oidc-") {
 			spec.Authentication.Type = "OIDC"
 		}
 	})
@@ -585,6 +592,7 @@ func getManagedKubernetesNodepoolEditCmd() *cobra.Command {
 	setManagedKubernetesNodepoolMutableFlags(nodepoolEditCmd)
 	nodepoolEditCmd.PreRunE = managedKubernetesNodepoolPreRunE
 	addInteractiveEditorFlag(nodepoolEditCmd)
+	nodepoolEditCmd.Flags().BoolVar(&flags.WaitForTask, "wait", false, "Wait for the node pool to be ready before exiting")
 
 	return nodepoolEditCmd
 }
@@ -671,6 +679,7 @@ There are three ways to define the creation parameters:
 		nodepoolCreateCmd.Flags().BoolVar(&cloud.InstanceFlavorViaInteractiveSelector, "flavor-selector", false, "Use the interactive flavor selector")
 	}
 	markFlagsMutuallyExclusive(nodepoolCreateCmd, "from-file", "editor")
+	nodepoolCreateCmd.Flags().BoolVar(&flags.WaitForTask, "wait", false, "Wait for the node pool to be ready before exiting")
 
 	return nodepoolCreateCmd
 }

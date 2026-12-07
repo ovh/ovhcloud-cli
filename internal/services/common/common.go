@@ -24,6 +24,7 @@ import (
 	"github.com/ovh/ovhcloud-cli/internal/openapi"
 	"github.com/ovh/ovhcloud-cli/internal/utils"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 var (
@@ -216,12 +217,30 @@ func CreateResource(cmd *cobra.Command, path, endpoint, defaultExample string,
 }
 
 func EditResource(cmd *cobra.Command, path, url string, cliParams any, openapiSpec []byte, extraFields ...map[string]any) error {
-	return EditResourceWithMergeOpts(cmd, path, url, cliParams, openapiSpec, nil, extraFields...)
+	return editResource(cmd, path, url, cliParams, openapiSpec, nil, nil, extraFields...)
 }
 
 // EditResourceWithMergeOpts is EditResource with custom merge behaviour (e.g. utils.ReplaceSlices).
-func EditResourceWithMergeOpts(cmd *cobra.Command, path, url string, cliParams any, openapiSpec []byte, mergeOpts []func(*mergo.Config), extraFields ...map[string]any) error {
-	if cmd.Flags().NFlag() == 0 {
+// It returns the resource the API answered the PUT with, nil when there was nothing to edit.
+func EditResourceWithMergeOpts(cmd *cobra.Command, path, url string, cliParams any, openapiSpec []byte, mergeOpts []func(*mergo.Config), extraFields ...map[string]any) (map[string]any, error) {
+	var updated map[string]any
+	if err := editResource(cmd, path, url, cliParams, openapiSpec, mergeOpts, &updated, extraFields...); err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+// editResource decodes the PUT answer into result, unless it is nil: some APIs answer a PUT with no JSON.
+// With --wait, it prints no success message: the caller prints the one of the end of the wait.
+func editResource(cmd *cobra.Command, path, url string, cliParams any, openapiSpec []byte, mergeOpts []func(*mergo.Config), result any, extraFields ...map[string]any) error {
+	// --wait changes no field, so it is not a parameter to edit
+	nFlags := 0
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		if f.Changed && f.Name != "wait" {
+			nFlags++
+		}
+	})
+	if nFlags == 0 {
 		display.OutputInfo(&flags.OutputFormatConfig, nil, "🟠 No parameters given, nothing to edit")
 		return nil
 	}
@@ -290,11 +309,13 @@ func EditResourceWithMergeOpts(cmd *cobra.Command, path, url string, cliParams a
 
 	// If editor not needed, update the resource directly
 	if !flags.ParametersViaEditor {
-		if err := httpLib.Client.Put(url, editableBody, nil); err != nil {
+		if err := httpLib.Client.Put(url, editableBody, result); err != nil {
 			return fmt.Errorf("failed to update resource: %w", err)
 		}
 
-		display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Resource updated successfully")
+		if !flags.WaitForTask {
+			display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Resource updated successfully")
+		}
 
 		return nil
 	}
@@ -312,11 +333,13 @@ func EditResourceWithMergeOpts(cmd *cobra.Command, path, url string, cliParams a
 	}
 
 	// Update API call
-	if err := httpLib.Client.Put(url, json.RawMessage(updatedBody), nil); err != nil {
+	if err := httpLib.Client.Put(url, json.RawMessage(updatedBody), result); err != nil {
 		return fmt.Errorf("failed to update resource: %w", err)
 	}
 
-	display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Resource updated successfully")
+	if !flags.WaitForTask {
+		display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Resource updated successfully")
+	}
 
 	return nil
 }

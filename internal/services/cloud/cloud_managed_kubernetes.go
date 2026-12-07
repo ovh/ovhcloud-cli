@@ -5,14 +5,19 @@
 package cloud
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
+	"log"
+	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"dario.cat/mergo"
 
+	"github.com/ovh/go-ovh/ovh"
 	"github.com/ovh/ovhcloud-cli/internal/assets"
 	"github.com/ovh/ovhcloud-cli/internal/display"
 	filtersLib "github.com/ovh/ovhcloud-cli/internal/filters"
@@ -434,6 +439,105 @@ const (
 	ManagedKubernetesNodesEndpointFormat         = managedKubernetesNodepoolEndpointFormat + "/node"
 )
 
+// managedKubernetesWaitTimeout bounds the --wait polling of the cluster and node pool tasks.
+const managedKubernetesWaitTimeout = 30 * time.Minute
+
+// waitForManagedKubernetesTasks waits, under the given cluster or node pool endpoint, for the tasks
+// listed in the "currentTasks" of the resource the API answered with, until they are all DONE.
+func waitForManagedKubernetesTasks(endpoint string, resource map[string]any, deletion bool) error {
+	taskIDs, err := managedKubernetesTaskIDsToWait(resource, deletion)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), managedKubernetesWaitTimeout)
+	defer cancel()
+	ticker := time.NewTicker(PollInterval)
+	defer ticker.Stop()
+
+	for _, taskID := range taskIDs {
+		gone, err := waitForManagedKubernetesTask(ctx, ticker, endpoint, taskID, deletion)
+		if err != nil || gone {
+			return err
+		}
+	}
+	return nil
+}
+
+// managedKubernetesTaskIDsToWait returns the IDs of the current tasks of the resource, failing on a
+// malformed task. On a deletion, tasks already in ERROR are skipped: they predate the request (a failed
+// creation stays in "currentTasks"), so deleting a node pool in error waits for the deletion task only.
+// On a creation or an update they are kept, so the wait reports their errors.
+func managedKubernetesTaskIDsToWait(resource map[string]any, deletion bool) ([]string, error) {
+	// A missing "currentTasks" is reported below as no task to wait for.
+	currentTasks, _ := resource["currentTasks"].([]any)
+	var taskIDs []string
+	for _, t := range currentTasks {
+		task, ok := t.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("the API answered with an invalid task: %v", t)
+		}
+		taskID, _ := task["id"].(string)
+		if taskID == "" {
+			return nil, fmt.Errorf("the API answered with a task without id: %v", task)
+		}
+		if deletion && task["status"] == "ERROR" {
+			if flags.Debug {
+				log.Printf("[DEBUG] Skipping task %s already in ERROR before the request", taskID)
+			}
+			continue
+		}
+		taskIDs = append(taskIDs, taskID)
+	}
+	if len(taskIDs) == 0 {
+		return nil, errors.New("the API answered with no task to wait for")
+	}
+	return taskIDs, nil
+}
+
+// waitForManagedKubernetesTask polls one task until it is DONE. PENDING, RUNNING and SCHEDULED keep
+// polling; ERROR, WAITING_USER_INPUT and an unknown status fail at once rather than at the timeout.
+// After a deletion, a 404 means the task went away with its resource: gone is true, the deletion is over.
+func waitForManagedKubernetesTask(ctx context.Context, ticker *time.Ticker, endpoint, taskID string, deletion bool) (gone bool, err error) {
+	taskEndpoint := endpoint + "/task/" + url.PathEscape(taskID)
+	for {
+		var task map[string]any
+		if err := httpLib.Client.Get(taskEndpoint, &task); err != nil {
+			if apiErr, ok := errors.AsType[*ovh.APIError](err); ok && apiErr.Code == http.StatusNotFound && deletion {
+				if flags.Debug {
+					log.Printf("[DEBUG] Task %s answered 404: deleted with its resource, deletion is over", taskID)
+				}
+				return true, nil
+			}
+			return false, fmt.Errorf("error fetching task %s: %w", taskID, err)
+		}
+
+		status, _ := task["status"].(string)
+		switch status {
+		case "DONE":
+			if flags.Debug {
+				log.Printf("[DEBUG] Task %s is DONE", taskID)
+			}
+			return false, nil
+		case "ERROR":
+			// Reuses the formatting of the errors of a resource's current tasks
+			return false, fmt.Errorf("task %s failed: %s", taskID, strings.Join(resourceTaskErrors(map[string]any{"currentTasks": []any{task}}), "; "))
+		case "WAITING_USER_INPUT":
+			return false, fmt.Errorf("task %s is waiting for user input", taskID)
+		case "PENDING", "RUNNING", "SCHEDULED":
+		default:
+			return false, fmt.Errorf("task %s has an unknown status %q", taskID, status)
+		}
+
+		select {
+		case <-ctx.Done():
+			return false, fmt.Errorf("timeout waiting for task %s (last status=%s)", taskID, status)
+		case <-ticker.C:
+			log.Printf("Still waiting for task %s (status=%s)…", taskID, status)
+		}
+	}
+}
+
 // managedKubernetesEndpoint fills the given endpoint format with the path-escaped IDs.
 func managedKubernetesEndpoint(format string, ids ...string) string {
 	args := make([]any, len(ids))
@@ -530,7 +634,27 @@ func CreateManagedKubernetes(cmd *cobra.Command, args []string) {
 		return
 	}
 
-	display.OutputInfo(&flags.OutputFormatConfig, cluster, "✅ Cluster created successfully (id: %s)", cluster["id"])
+	clusterID, _ := cluster["id"].(string)
+
+	if !flags.WaitForTask {
+		display.OutputInfo(&flags.OutputFormatConfig, cluster, "✅ Cluster created successfully (id: %s)", clusterID)
+		return
+	}
+
+	clusterEndpoint := managedKubernetesEndpoint(managedKubernetesClusterEndpointFormat, projectID, clusterID)
+	if err := waitForManagedKubernetesTasks(clusterEndpoint, cluster, false); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to wait for Kubernetes cluster %s creation: %s", clusterID, err)
+		return
+	}
+
+	// The POST answer still shows the cluster being created: the details give the created one.
+	var created map[string]any
+	if err := httpLib.Client.Get(clusterEndpoint, &created); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to fetch created Kubernetes cluster %s: %s", clusterID, err)
+		return
+	}
+
+	display.OutputInfo(&flags.OutputFormatConfig, created, "✅ Cluster %s created successfully", clusterID)
 }
 
 // EditManagedKubernetes updates the given cluster.
@@ -544,17 +668,30 @@ func EditManagedKubernetes(cmd *cobra.Command, args []string) {
 	endpoint := managedKubernetesEndpoint(managedKubernetesClusterEndpointFormat, projectID, args[0])
 
 	// The checksum read from the fetched cluster is kept by the PUT filter (optimistic locking).
-	if err := common.EditResourceWithMergeOpts(
+	updated, err := common.EditResourceWithMergeOpts(
 		cmd,
 		ManagedKubernetesV2ClusterSchemaPath,
 		endpoint,
 		ManagedKubernetesSpec,
 		assets.CloudV2OpenapiSchema,
 		[]func(*mergo.Config){utils.ReplaceSlices},
-	); err != nil {
+	)
+	if err != nil {
 		display.OutputError(&flags.OutputFormatConfig, "%s", err)
 		return
 	}
+
+	// Nothing to wait for when there was nothing to edit
+	if !flags.WaitForTask || updated == nil {
+		return
+	}
+
+	if err := waitForManagedKubernetesTasks(endpoint, updated, false); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to wait for Kubernetes cluster %s update: %s", args[0], err)
+		return
+	}
+
+	display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Cluster %s update done", args[0])
 }
 
 // DeleteManagedKubernetes deletes the given cluster.
@@ -566,12 +703,22 @@ func DeleteManagedKubernetes(_ *cobra.Command, args []string) {
 	}
 
 	endpoint := managedKubernetesEndpoint(managedKubernetesClusterEndpointFormat, projectID, args[0])
-	if err := httpLib.Client.Delete(endpoint, nil); err != nil {
+	var cluster map[string]any
+	if err := httpLib.Client.Delete(endpoint, &cluster); err != nil {
 		display.OutputError(&flags.OutputFormatConfig, "failed to delete MKS cluster: %s", err)
 		return
 	}
 
-	display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Cluster deleted successfully")
+	if flags.WaitForTask {
+		if err := waitForManagedKubernetesTasks(endpoint, cluster, true); err != nil {
+			display.OutputError(&flags.OutputFormatConfig, "failed to wait for MKS cluster %s deletion: %s", args[0], err)
+			return
+		}
+		display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Cluster deleted successfully")
+		return
+	}
+
+	display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Cluster deletion requested")
 }
 
 // GenerateKubeConfig prints the kubeconfig of the given cluster.
@@ -705,17 +852,30 @@ func EditManagedKubernetesNodepool(cmd *cobra.Command, args []string) {
 	endpoint := managedKubernetesEndpoint(managedKubernetesNodepoolEndpointFormat, projectID, args[0], args[1])
 
 	// The checksum read from the fetched node pool is kept by the PUT filter (optimistic locking).
-	if err := common.EditResourceWithMergeOpts(
+	updated, err := common.EditResourceWithMergeOpts(
 		cmd,
 		ManagedKubernetesV2NodepoolSchemaPath,
 		endpoint,
 		ManagedKubernetesNodepoolSpec,
 		assets.CloudV2OpenapiSchema,
 		[]func(*mergo.Config){utils.ReplaceSlices},
-	); err != nil {
+	)
+	if err != nil {
 		display.OutputError(&flags.OutputFormatConfig, "%s", err)
 		return
 	}
+
+	// Nothing to wait for when there was nothing to edit
+	if !flags.WaitForTask || updated == nil {
+		return
+	}
+
+	if err := waitForManagedKubernetesTasks(endpoint, updated, false); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to wait for Kubernetes node pool %s update: %s", args[1], err)
+		return
+	}
+
+	display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Node pool %s update done", args[1])
 }
 
 // DeleteManagedKubernetesNodepool deletes the given node pool.
@@ -727,12 +887,22 @@ func DeleteManagedKubernetesNodepool(_ *cobra.Command, args []string) {
 	}
 
 	endpoint := managedKubernetesEndpoint(managedKubernetesNodepoolEndpointFormat, projectID, args[0], args[1])
-	if err := httpLib.Client.Delete(endpoint, nil); err != nil {
+	var nodepool map[string]any
+	if err := httpLib.Client.Delete(endpoint, &nodepool); err != nil {
 		display.OutputError(&flags.OutputFormatConfig, "failed to delete MKS node pool: %s", err)
 		return
 	}
 
-	display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Node pool deleted successfully")
+	if flags.WaitForTask {
+		if err := waitForManagedKubernetesTasks(endpoint, nodepool, true); err != nil {
+			display.OutputError(&flags.OutputFormatConfig, "failed to wait for MKS node pool %s deletion: %s", args[1], err)
+			return
+		}
+		display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Node pool deleted successfully")
+		return
+	}
+
+	display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Node pool deletion requested")
 }
 
 // CreateManagedKubernetesNodepool creates a node pool in the given cluster.
@@ -769,7 +939,27 @@ func CreateManagedKubernetesNodepool(cmd *cobra.Command, args []string) {
 		return
 	}
 
-	display.OutputInfo(&flags.OutputFormatConfig, nodepool, "✅ Node pool created successfully (id: %s)", nodepool["id"])
+	nodepoolID, _ := nodepool["id"].(string)
+
+	if !flags.WaitForTask {
+		display.OutputInfo(&flags.OutputFormatConfig, nodepool, "✅ Node pool created successfully (id: %s)", nodepoolID)
+		return
+	}
+
+	nodepoolEndpoint := managedKubernetesEndpoint(managedKubernetesNodepoolEndpointFormat, projectID, args[0], nodepoolID)
+	if err := waitForManagedKubernetesTasks(nodepoolEndpoint, nodepool, false); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to wait for Kubernetes node pool %s creation: %s", nodepoolID, err)
+		return
+	}
+
+	// The POST answer still shows the node pool being created: the details give the created one.
+	var created map[string]any
+	if err := httpLib.Client.Get(nodepoolEndpoint, &created); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to fetch created Kubernetes node pool %s: %s", nodepoolID, err)
+		return
+	}
+
+	display.OutputInfo(&flags.OutputFormatConfig, created, "✅ Node pool %s created successfully", nodepoolID)
 }
 
 // GetManagedKubernetesFlavorInteractiveSelector returns the flavor picked with the interactive

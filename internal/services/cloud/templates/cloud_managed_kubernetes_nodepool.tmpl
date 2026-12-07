@@ -68,6 +68,7 @@ _{{.}}_
 **Labels**:
 {{- range $k, $v := .labels}}
     - {{$k}}: {{$v}}
+{{- else}} []
 {{- end}}
 **Annotations**:
 {{- range $k, $v := .annotations}}
@@ -83,10 +84,10 @@ _{{.}}_
 
 **Taints**:
 {{- range .taints}}
-    - {{.key}}={{.value}}:{{.effect}}
+    - {{.key}}{{with .value}}={{.}}{{end}}:{{.effect}}
 {{- else}} []
 {{- end}}
-**Unschedulable**: {{.unschedulable}}
+**Unschedulable**: {{orDash .unschedulable}}
 {{- end}}
 {{- end}}
 {{- end}}
