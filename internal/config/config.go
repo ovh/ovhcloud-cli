@@ -29,6 +29,10 @@ var (
 	}
 )
 
+// ConfigFileEnv is the environment variable holding the path of the only
+// configuration file to use, instead of the ones listed in ConfigPaths.
+const ConfigFileEnv = "OVH_CONFIG_FILE"
+
 // HeaderKeyPrefix prefixes INI keys used to store custom HTTP headers
 // (e.g. "header.X-Routing-Key = abc123") in a profile or endpoint section.
 const HeaderKeyPrefix = "header."
@@ -77,7 +81,18 @@ func ExpandConfigPaths() []string {
 
 // loadINI builds a ini.File from the configuration paths provided in configPaths.
 // It's a helper for loadConfig.
+//
+// If OVH_CONFIG_FILE is set, the file it points to is the only one used: it is
+// returned even if it does not exist yet, so that the configuration is written there.
 func LoadINI() (*ini.File, string) {
+	if path := os.Getenv(ConfigFileEnv); path != "" {
+		cfg, err := ini.LooseLoad(path)
+		if err != nil {
+			cfg = ini.Empty()
+		}
+		return cfg, path
+	}
+
 	paths := ExpandConfigPaths()
 	if len(paths) == 0 {
 		return ini.Empty(), ""
