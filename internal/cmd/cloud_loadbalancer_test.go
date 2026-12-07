@@ -361,6 +361,190 @@ func (ms *MockSuite) TestCloudLoadbalancerCreateMissingSubnetCmd(assert, require
 // ---------------------------------------------------------------------------
 // Loadbalancer – edit
 // ---------------------------------------------------------------------------
+
+const loadbalancerURL = "https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/loadbalancer/lb-001"
+
+func registerLoadbalancerToEdit() {
+	httpmock.RegisterResponder(http.MethodGet, loadbalancerURL,
+		httpmock.NewStringResponder(200, `{
+			"id": "lb-001",
+			"checksum": "abc",
+			"targetSpec": {
+				"name": "my-lb",
+				"flavor": {"name": "SMALL"},
+				"location": {"region": "GRA11"},
+				"network": {"id": "net-001", "subnetId": "sub-001", "ip": "203.0.113.10"}
+			}
+		}`))
+}
+
+func (ms *MockSuite) TestCloudLoadbalancerEditKeepsNetworkOutCmd(assert, require *td.T) {
+	registerLoadbalancerToEdit()
+	httpmock.RegisterMatcherResponder(http.MethodPut, loadbalancerURL,
+		tdhttpmock.JSONBody(td.JSON(`{
+			"checksum": "abc",
+			"targetSpec": {"name": "new-name", "flavor": {"name": "SMALL"}}
+		}`)),
+		httpmock.NewStringResponder(200, `{"id": "lb-001"}`),
+	)
+
+	_, err := cmd.Execute("cloud", "loadbalancer", "edit", "lb-001",
+		"--cloud-project", "fakeProjectID",
+		"--name", "new-name")
+	require.CmpNoError(err)
+}
+
+func (ms *MockSuite) TestCloudLoadbalancerEditAttachFloatingIPCmd(assert, require *td.T) {
+	registerLoadbalancerToEdit()
+	httpmock.RegisterMatcherResponder(http.MethodPut, loadbalancerURL,
+		tdhttpmock.JSONBody(td.JSON(`{
+			"checksum": "abc",
+			"targetSpec": {
+				"name": "my-lb",
+				"flavor": {"name": "SMALL"},
+				"network": {"id": "net-001", "subnetId": "sub-001", "ip": "198.51.100.7"}
+			}
+		}`)),
+		httpmock.NewStringResponder(200, `{"id": "lb-001"}`),
+	)
+
+	out, err := cmd.Execute("cloud", "loadbalancer", "edit", "lb-001",
+		"--cloud-project", "fakeProjectID",
+		"--network-ip", "198.51.100.7",
+		"-o", "json")
+	require.CmpNoError(err)
+	assert.Cmp(json.RawMessage(out), td.JSON(`{"message": "✅ Resource updated successfully"}`))
+}
+
+func (ms *MockSuite) TestCloudLoadbalancerEditDetachFloatingIPCmd(assert, require *td.T) {
+	registerLoadbalancerToEdit()
+	httpmock.RegisterMatcherResponder(http.MethodPut, loadbalancerURL,
+		tdhttpmock.JSONBody(td.JSON(`{
+			"checksum": "abc",
+			"targetSpec": {
+				"name": "my-lb",
+				"flavor": {"name": "SMALL"},
+				"network": {"id": "net-001", "subnetId": "sub-001"}
+			}
+		}`)),
+		httpmock.NewStringResponder(200, `{"id": "lb-001"}`),
+	)
+
+	_, err := cmd.Execute("cloud", "loadbalancer", "edit", "lb-001",
+		"--cloud-project", "fakeProjectID",
+		"--detach-floating-ip")
+	require.CmpNoError(err)
+}
+
+func (ms *MockSuite) TestCloudLoadbalancerEditFloatingIPFlagsExclusiveCmd(assert, require *td.T) {
+	_, err := cmd.Execute("cloud", "loadbalancer", "edit", "lb-001",
+		"--cloud-project", "fakeProjectID",
+		"--network-ip", "198.51.100.7",
+		"--detach-floating-ip")
+	require.CmpError(err)
+	assert.Cmp(err.Error(), td.Contains("[detach-floating-ip network-ip]"))
+	assert.Cmp(httpmock.GetTotalCallCount(), 0)
+}
+
+func (ms *MockSuite) TestCloudLoadbalancerEditEmptyNetworkIPCmd(assert, require *td.T) {
+	out, _ := cmd.Execute("cloud", "loadbalancer", "edit", "lb-001",
+		"--cloud-project", "fakeProjectID",
+		"--network-ip", "")
+	assert.Cmp(out, td.Contains("--network-ip cannot be empty, use --detach-floating-ip"))
+	assert.Cmp(httpmock.GetTotalCallCount(), 0)
+}
+
+func (ms *MockSuite) TestCloudLoadbalancerEditDetachWithoutNetworkCmd(assert, require *td.T) {
+	for _, network := range []string{``, `, "network": null`} {
+		httpmock.RegisterResponder(http.MethodGet, loadbalancerURL,
+			httpmock.NewStringResponder(200, `{
+				"id": "lb-001",
+				"checksum": "abc",
+				"targetSpec": {"name": "my-lb", "flavor": {"name": "SMALL"}`+network+`}
+			}`))
+
+		out, _ := cmd.Execute("cloud", "loadbalancer", "edit", "lb-001",
+			"--cloud-project", "fakeProjectID",
+			"--detach-floating-ip")
+		assert.Cmp(out, td.Contains("loadbalancer lb-001 has no network in its targetSpec"))
+		assert.Cmp(httpmock.GetCallCountInfo()["PUT "+loadbalancerURL], 0)
+		cmd.PostExecute()
+	}
+}
+
+func (ms *MockSuite) TestCloudLoadbalancerEditSizeAndNetworkIPCmd(assert, require *td.T) {
+	registerLoadbalancerToEdit()
+	httpmock.RegisterMatcherResponder(http.MethodPut, loadbalancerURL,
+		tdhttpmock.JSONBody(td.JSON(`{
+			"checksum": "abc",
+			"targetSpec": {
+				"name": "my-lb",
+				"flavor": {"name": "MEDIUM"},
+				"network": {"id": "net-001", "subnetId": "sub-001", "ip": "198.51.100.7"}
+			}
+		}`)),
+		httpmock.NewStringResponder(200, `{"id": "lb-001"}`),
+	)
+
+	out, err := cmd.Execute("cloud", "loadbalancer", "edit", "lb-001",
+		"--cloud-project", "fakeProjectID",
+		"--size", "medium",
+		"--network-ip", "198.51.100.7")
+	require.CmpNoError(err)
+	assert.String(out, "✅ Resource updated successfully")
+}
+
+func (ms *MockSuite) TestCloudLoadbalancerEditEditorKeepsNetworkOutCmd(assert, require *td.T) {
+	assert.Setenv("EDITOR", "sed -i s/my-lb/new-name/")
+	registerLoadbalancerToEdit()
+	httpmock.RegisterMatcherResponder(http.MethodPut, loadbalancerURL,
+		tdhttpmock.JSONBody(td.JSON(`{
+			"checksum": "abc",
+			"targetSpec": {"name": "new-name", "flavor": {"name": "SMALL"}}
+		}`)),
+		httpmock.NewStringResponder(200, `{"id": "lb-001"}`),
+	)
+
+	out, err := cmd.Execute("cloud", "loadbalancer", "edit", "lb-001",
+		"--cloud-project", "fakeProjectID",
+		"--editor")
+	require.CmpNoError(err)
+	assert.String(out, "✅ Resource updated successfully")
+}
+
+func (ms *MockSuite) TestCloudLoadbalancerEditEditorChangedNetworkIPCmd(assert, require *td.T) {
+	assert.Setenv("EDITOR", "sed -i s/203.0.113.10/198.51.100.7/")
+	registerLoadbalancerToEdit()
+	httpmock.RegisterMatcherResponder(http.MethodPut, loadbalancerURL,
+		tdhttpmock.JSONBody(td.JSON(`{
+			"checksum": "abc",
+			"targetSpec": {
+				"name": "my-lb",
+				"flavor": {"name": "SMALL"},
+				"network": {"id": "net-001", "subnetId": "sub-001", "ip": "198.51.100.7"}
+			}
+		}`)),
+		httpmock.NewStringResponder(200, `{"id": "lb-001"}`),
+	)
+
+	out, err := cmd.Execute("cloud", "loadbalancer", "edit", "lb-001",
+		"--cloud-project", "fakeProjectID",
+		"--editor")
+	require.CmpNoError(err)
+	assert.String(out, "✅ Resource updated successfully")
+}
+
+func (ms *MockSuite) TestCloudLoadbalancerEditDetachWithEditorCmd(assert, require *td.T) {
+	_, err := cmd.Execute("cloud", "loadbalancer", "edit", "lb-001",
+		"--cloud-project", "fakeProjectID",
+		"--detach-floating-ip",
+		"--editor")
+	require.CmpError(err)
+	assert.Cmp(err.Error(), td.Contains("[detach-floating-ip editor]"))
+	assert.Cmp(httpmock.GetTotalCallCount(), 0)
+}
+
+// ---------------------------------------------------------------------------
 // Listener
 // ---------------------------------------------------------------------------
 
