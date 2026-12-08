@@ -10,6 +10,7 @@ ovhcloud cloud managed-kubernetes nodepool delete <cluster_id> <nodepool_id> [fl
 
 ```
   -h, --help   help for delete
+      --wait   Wait for the node pool to be deleted before exiting
 ```
 
 ### Options inherited from parent commands

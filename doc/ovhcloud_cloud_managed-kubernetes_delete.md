@@ -10,6 +10,7 @@ ovhcloud cloud managed-kubernetes delete <cluster_id> [flags]
 
 ```
   -h, --help   help for delete
+      --wait   Wait for the cluster to be deleted before exiting
 ```
 
 ### Options inherited from parent commands

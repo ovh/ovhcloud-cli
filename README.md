@@ -193,7 +193,7 @@ OVH_CLOUD_PROJECT_SERVICE=<public cloud project ID>
 | Fetch details of a single VPS in JSON    | `ovhcloud vps get <service_id> -o json`         |
 | Reinstall a baremetal interactively      | `ovhcloud baremetal reinstall <id> --editor`    |
 | List instances and filter on GRA9 region | `ovhcloud cloud instance list --filter 'region=="GRA9"'` |
-| Get only the ID of a given MKS node pool | `NP_ID=$(ovhcloud cloud managed-kubernetes nodepool list xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx --filter 'name=="my-np-autoscale"' -o 'id' \| xargs)` |
+| Get only the ID of a given MKS node pool | `NP_ID=$(ovhcloud cloud managed-kubernetes nodepool list xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx --filter 'currentState.name=="my-np-autoscale"' -o 'id' \| xargs)` |
 
 # Interactive browser (TUI)
 
