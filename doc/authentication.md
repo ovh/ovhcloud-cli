@@ -39,6 +39,7 @@ default_cloud_project=my_cloud_project
 `ovhcloud` supports two forms of authentication:
 - Application key, application secret & consumer key
 - OAuth2, using scoped service accounts
+- OAuth2 login through a browser, which stores a short-lived access token
 
 #### Application Key/Application Secret/Consumer Key
 
@@ -95,6 +96,43 @@ Depending on the API you want to use, you may set the `endpoint` to:
 * `ovh-eu` for OVHcloud Europe API
 * `ovh-us` for OVHcloud US API
 * `ovh-ca` for OVHcloud Canada API
+
+#### OAuth2 login through a browser
+
+`ovhcloud login --oauth2` logs you in with the OAuth2 *authorization code* flow: you authenticate in a browser, with your SSO if your account has one, and the CLI stores an access token that acts on your behalf. Nothing long-lived is written to the configuration file.
+
+It needs an OAuth2 client of the `AUTHORIZATION_CODE` flow, which holds no permission by itself:
+
+```sh
+ovhcloud account api oauth2 client create \
+    --name my-cli \
+    --description "CLI login" \
+    --flow AUTHORIZATION_CODE \
+    --callback-urls https://localhost/callback
+```
+
+The client ID and the client secret are read from the `OVH_OAUTH2_CLIENT_ID` and `OVH_OAUTH2_CLIENT_SECRET` environment variables, or asked for.
+
+```sh
+ovhcloud login --oauth2
+```
+
+The CLI prints the URL to open. Once you are logged in, the browser is redirected to the callback URL of the client, and the CLI gets the authorization code back from it:
+
+- `https://localhost/callback` (default): nothing listens there, the browser fails to load the page. Paste the URL of its address bar in the terminal.
+- a plain HTTP loopback URL with a port, such as `http://localhost:8000/callback`, given with `--redirect-url`: the CLI listens on it, there is nothing to paste. OAuth2 clients do not accept such callback URLs yet, see [ovh/public-cloud-roadmap#1333](https://github.com/ovh/public-cloud-roadmap/issues/1333).
+
+The access token is written to the section of the endpoint, or to the profile given with `--profile`, in place of the credentials it held:
+
+```ini
+[default]
+endpoint=ovh-eu
+
+[ovh-eu]
+access_token=my_access_token
+```
+
+It expires after a day: run `ovhcloud login --oauth2` again.
 
 ### Custom HTTP headers
 
