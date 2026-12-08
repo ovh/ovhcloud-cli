@@ -49,6 +49,8 @@ func initManagedDatabaseCommand(cloudCmd *cobra.Command) {
 	initManagedDatabaseRoleCommand(managedDatabaseCmd)
 	initManagedDatabaseCertificateCommand(managedDatabaseCmd)
 	initManagedDatabaseBackupCommand(managedDatabaseCmd)
+	initManagedDatabaseMaintenanceCommand(managedDatabaseCmd)
+	initManagedDatabasePrometheusCommand(managedDatabaseCmd)
 
 	// Reference data commands
 	planCmd := &cobra.Command{
@@ -231,6 +233,65 @@ func initManagedDatabaseBackupCommand(managedDatabaseCmd *cobra.Command) {
 	})
 
 	managedDatabaseCmd.AddCommand(backupCmd)
+}
+
+func initManagedDatabaseMaintenanceCommand(managedDatabaseCmd *cobra.Command) {
+	maintenanceCmd := &cobra.Command{
+		Use:   "maintenance",
+		Short: "Manage maintenances in a specific managed database service",
+	}
+
+	maintenanceCmd.AddCommand(withFilterFlag(&cobra.Command{
+		Use:               "list <service_id>",
+		Aliases:           []string{"ls"},
+		Short:             "List all maintenances in the given managed database service",
+		ValidArgsFunction: completion.CloudResources("/v2/publicCloud/project/%s/managedDatabase/service"),
+		Run:               cloud.ListManagedDatabaseMaintenances,
+		Args:              cobra.ExactArgs(1),
+	}))
+
+	maintenanceCmd.AddCommand(&cobra.Command{
+		Use:               "get <service_id> <maintenance_id>",
+		Short:             "Get a specific maintenance in the given managed database service",
+		ValidArgsFunction: completion.CloudResources("/v2/publicCloud/project/%s/managedDatabase/service"),
+		Run:               cloud.GetManagedDatabaseMaintenance,
+		Args:              cobra.ExactArgs(2),
+	})
+
+	maintenanceCmd.AddCommand(&cobra.Command{
+		Use:               "apply <service_id>",
+		Short:             "Apply the next scheduled maintenance in the given managed database service",
+		ValidArgsFunction: completion.CloudResources("/v2/publicCloud/project/%s/managedDatabase/service"),
+		Run:               cloud.ApplyManagedDatabaseMaintenance,
+		Args:              cobra.ExactArgs(1),
+	})
+
+	managedDatabaseCmd.AddCommand(maintenanceCmd)
+}
+
+func initManagedDatabasePrometheusCommand(managedDatabaseCmd *cobra.Command) {
+	prometheusCmd := &cobra.Command{
+		Use:   "prometheus",
+		Short: "Manage the Prometheus endpoint of a specific managed database service",
+	}
+
+	prometheusCmd.AddCommand(&cobra.Command{
+		Use:               "get <service_id>",
+		Short:             "Get the Prometheus endpoint of the given managed database service",
+		ValidArgsFunction: completion.CloudResources("/v2/publicCloud/project/%s/managedDatabase/service"),
+		Run:               cloud.GetManagedDatabasePrometheus,
+		Args:              cobra.ExactArgs(1),
+	})
+
+	prometheusCmd.AddCommand(&cobra.Command{
+		Use:               "credentials-reset <service_id>",
+		Short:             "Reset the password of the Prometheus endpoint of the given managed database service",
+		ValidArgsFunction: completion.CloudResources("/v2/publicCloud/project/%s/managedDatabase/service"),
+		Run:               cloud.ResetManagedDatabasePrometheusCredentials,
+		Args:              cobra.ExactArgs(1),
+	})
+
+	managedDatabaseCmd.AddCommand(prometheusCmd)
 }
 
 func managedDatabaseCreationCmd() *cobra.Command {

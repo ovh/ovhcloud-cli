@@ -49,6 +49,8 @@ func initManagedAnalyticsCommand(cloudCmd *cobra.Command) {
 	initManagedAnalyticsBackupCommand(managedAnalyticsCmd)
 	initManagedAnalyticsTopicCommand(managedAnalyticsCmd)
 	initManagedAnalyticsTopicACLCommand(managedAnalyticsCmd)
+	initManagedAnalyticsMaintenanceCommand(managedAnalyticsCmd)
+	initManagedAnalyticsPrometheusCommand(managedAnalyticsCmd)
 
 	// Reference data commands
 	planCmd := &cobra.Command{
@@ -335,6 +337,60 @@ func initManagedAnalyticsTopicACLCommand(managedAnalyticsCmd *cobra.Command) {
 	})
 
 	managedAnalyticsCmd.AddCommand(topicACLCmd)
+}
+
+func initManagedAnalyticsMaintenanceCommand(managedAnalyticsCmd *cobra.Command) {
+	maintenanceCmd := &cobra.Command{
+		Use:   "maintenance",
+		Short: "Manage maintenances in a specific managed analytics service",
+	}
+
+	maintenanceCmd.AddCommand(withFilterFlag(&cobra.Command{
+		Use:     "list <service_id>",
+		Aliases: []string{"ls"},
+		Short:   "List all maintenances in the given managed analytics service",
+		Run:     cloud.ListManagedAnalyticsMaintenances,
+		Args:    cobra.ExactArgs(1),
+	}))
+
+	maintenanceCmd.AddCommand(&cobra.Command{
+		Use:   "get <service_id> <maintenance_id>",
+		Short: "Get a specific maintenance in the given managed analytics service",
+		Run:   cloud.GetManagedAnalyticsMaintenance,
+		Args:  cobra.ExactArgs(2),
+	})
+
+	maintenanceCmd.AddCommand(&cobra.Command{
+		Use:   "apply <service_id>",
+		Short: "Apply the next scheduled maintenance in the given managed analytics service",
+		Run:   cloud.ApplyManagedAnalyticsMaintenance,
+		Args:  cobra.ExactArgs(1),
+	})
+
+	managedAnalyticsCmd.AddCommand(maintenanceCmd)
+}
+
+func initManagedAnalyticsPrometheusCommand(managedAnalyticsCmd *cobra.Command) {
+	prometheusCmd := &cobra.Command{
+		Use:   "prometheus",
+		Short: "Manage the Prometheus endpoint of a specific managed analytics service",
+	}
+
+	prometheusCmd.AddCommand(&cobra.Command{
+		Use:   "get <service_id>",
+		Short: "Get the Prometheus endpoint of the given managed analytics service",
+		Run:   cloud.GetManagedAnalyticsPrometheus,
+		Args:  cobra.ExactArgs(1),
+	})
+
+	prometheusCmd.AddCommand(&cobra.Command{
+		Use:   "credentials-reset <service_id>",
+		Short: "Reset the password of the Prometheus endpoint of the given managed analytics service",
+		Run:   cloud.ResetManagedAnalyticsPrometheusCredentials,
+		Args:  cobra.ExactArgs(1),
+	})
+
+	managedAnalyticsCmd.AddCommand(prometheusCmd)
 }
 
 func managedAnalyticsCreationCmd() *cobra.Command {
