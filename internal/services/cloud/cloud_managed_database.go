@@ -37,6 +37,7 @@ var (
 	cloudprojectManagedDatabaseValkeyUserColumnsToDisplay   = []string{"id", "username", "status", "categories", "channels", "commands", "keys", "createdAt"}
 	cloudprojectManagedDatabaseRoleColumnsToDisplay         = []string{"name"}
 	cloudprojectManagedDatabaseBackupColumnsToDisplay       = []string{"id", "createdAt", "type", "status", "description"}
+	cloudprojectManagedDatabaseMaintenanceColumnsToDisplay  = []string{"id", "description", "status", "scheduledAt", "appliedAt"}
 
 	//go:embed templates/cloud_managed_database.tmpl
 	managedDatabaseTemplate string
@@ -48,6 +49,10 @@ var (
 	managedDatabaseCertificateTemplate string
 	//go:embed templates/cloud_managed_database_backup.tmpl
 	managedDatabaseBackupTemplate string
+	//go:embed templates/cloud_managed_database_maintenance.tmpl
+	managedDatabaseMaintenanceTemplate string
+	//go:embed templates/cloud_managed_database_prometheus.tmpl
+	managedDatabasePrometheusTemplate string
 
 	//go:embed parameter-samples/managed-database-create.json
 	ManagedDatabaseCreationExample string
@@ -662,4 +667,110 @@ func RestoreManagedDatabaseBackup(_ *cobra.Command, args []string) {
 	}
 
 	display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Backup restore started successfully")
+}
+
+func ListManagedDatabaseMaintenances(_ *cobra.Command, args []string) {
+	projectID, err := getConfiguredCloudProject()
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	engine, err := getManagedDatabaseEngine(projectID, args[0], ManagedDatabaseValidEngines)
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	common.ManageListRequestNoExpand(
+		databaseAnalyticsEndpoint(projectID, managedDatabaseCategory, engine, args[0], "maintenance"),
+		cloudprojectManagedDatabaseMaintenanceColumnsToDisplay,
+		flags.GenericFilters,
+	)
+}
+
+func GetManagedDatabaseMaintenance(_ *cobra.Command, args []string) {
+	projectID, err := getConfiguredCloudProject()
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	engine, err := getManagedDatabaseEngine(projectID, args[0], ManagedDatabaseValidEngines)
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	common.ManageObjectRequest(
+		databaseAnalyticsEndpoint(projectID, managedDatabaseCategory, engine, args[0], "maintenance"),
+		args[1],
+		managedDatabaseMaintenanceTemplate,
+	)
+}
+
+func ApplyManagedDatabaseMaintenance(_ *cobra.Command, args []string) {
+	projectID, err := getConfiguredCloudProject()
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	engine, err := getManagedDatabaseEngine(projectID, args[0], ManagedDatabaseValidEngines)
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	var maintenance map[string]any
+	if err := httpLib.Client.Post(databaseAnalyticsEndpoint(projectID, managedDatabaseCategory, engine, args[0], "maintenance"), nil, &maintenance); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to apply maintenance: %s", err)
+		return
+	}
+
+	display.OutputInfo(&flags.OutputFormatConfig, maintenance, "✅ Maintenance %s is being applied", maintenance["id"])
+}
+
+func GetManagedDatabasePrometheus(_ *cobra.Command, args []string) {
+	projectID, err := getConfiguredCloudProject()
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	engine, err := getManagedDatabaseEngine(projectID, args[0], ManagedDatabaseValidEngines)
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	var prometheus map[string]any
+	if err := httpLib.Client.Get(databaseAnalyticsEndpoint(projectID, managedDatabaseCategory, engine, args[0], "prometheus"), &prometheus); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to fetch Prometheus endpoint: %s", err)
+		return
+	}
+
+	display.OutputObject(prometheus, "", managedDatabasePrometheusTemplate, &flags.OutputFormatConfig)
+}
+
+func ResetManagedDatabasePrometheusCredentials(_ *cobra.Command, args []string) {
+	projectID, err := getConfiguredCloudProject()
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	engine, err := getManagedDatabaseEngine(projectID, args[0], ManagedDatabaseValidEngines)
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	var access map[string]any
+	if err := httpLib.Client.Post(databaseAnalyticsEndpoint(projectID, managedDatabaseCategory, engine, args[0], "prometheus", "credentials", "reset"), nil, &access); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to reset Prometheus credentials: %s", err)
+		return
+	}
+
+	display.OutputInfo(&flags.OutputFormatConfig, access, "✅ Prometheus credentials reset successfully\n⚠️ Save this password now, it will not be shown again:\n\nUsername: %s\nPassword: %s", access["username"], access["password"])
 }

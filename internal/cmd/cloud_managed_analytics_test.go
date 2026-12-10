@@ -668,3 +668,81 @@ func (ms *MockSuite) TestManagedAnalyticsTopicACLDeleteCmd(assert, require *td.T
 	require.CmpNoError(err)
 	assert.String(out, `✅ Topic ACL deleted successfully`)
 }
+
+// ── Maintenance ───────────────────────────────────────────────────────────────
+
+func (ms *MockSuite) TestManagedAnalyticsMaintenanceListCmd(assert, require *td.T) {
+	registerManagedAnalyticsProbe("kafka")
+	httpmock.RegisterResponder(http.MethodGet,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedAnalytics/kafka/fakeAnalyticsID/maintenance",
+		httpmock.NewStringResponder(200, `[{"id": "fakeMaintenanceID", "description": "Upgrade to Kafka 3.8.1", "status": "SCHEDULED", "scheduledAt": "2026-12-10T02:00:00Z", "appliedAt": null}]`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-analytics", "maintenance", "list", "fakeAnalyticsID", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(out, td.All(td.Contains("fakeMaintenanceID"), td.Contains("Upgrade to Kafka 3.8.1"), td.Contains("SCHEDULED")))
+}
+
+func (ms *MockSuite) TestManagedAnalyticsMaintenanceGetCmd(assert, require *td.T) {
+	registerManagedAnalyticsProbe("grafana")
+	httpmock.RegisterResponder(http.MethodGet,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedAnalytics/grafana/fakeAnalyticsID/maintenance/fakeMaintenanceID",
+		httpmock.NewStringResponder(200, `{"id": "fakeMaintenanceID", "description": "Upgrade to Grafana 11.4", "status": "APPLIED", "scheduledAt": "2026-12-01T02:00:00Z", "appliedAt": "2026-12-01T02:05:00Z"}`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-analytics", "maintenance", "get", "fakeAnalyticsID", "fakeMaintenanceID", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(out, td.All(td.Contains("Upgrade to Grafana 11.4"), td.Contains("APPLIED"), td.Contains("2026-12-01T02:05:00Z")))
+}
+
+func (ms *MockSuite) TestManagedAnalyticsMaintenanceApplyCmd(assert, require *td.T) {
+	registerManagedAnalyticsProbe("opensearch")
+	httpmock.RegisterResponder(http.MethodPost,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedAnalytics/opensearch/fakeAnalyticsID/maintenance",
+		httpmock.NewStringResponder(201, `{"id": "fakeMaintenanceID", "description": "Upgrade to OpenSearch 2.18", "status": "APPLYING", "scheduledAt": "2026-12-10T02:00:00Z", "appliedAt": null}`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-analytics", "maintenance", "apply", "fakeAnalyticsID", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.String(out, "✅ Maintenance fakeMaintenanceID is being applied")
+}
+
+// ── Prometheus ────────────────────────────────────────────────────────────────
+
+func (ms *MockSuite) TestManagedAnalyticsPrometheusGetCmd(assert, require *td.T) {
+	registerManagedAnalyticsProbe("kafka")
+	httpmock.RegisterResponder(http.MethodGet,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedAnalytics/kafka/fakeAnalyticsID/prometheus",
+		httpmock.NewStringResponder(200, `{"username": "prometheus", "targets": [{"host": "kafka-fake.database.cloud.ovh.net", "port": 9273}]}`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-analytics", "prometheus", "get", "fakeAnalyticsID", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(out, td.All(td.Contains("prometheus"), td.Contains("kafka-fake.database.cloud.ovh.net:9273")))
+}
+
+func (ms *MockSuite) TestManagedAnalyticsPrometheusCredentialsResetCmd(assert, require *td.T) {
+	registerManagedAnalyticsProbe("opensearch")
+	httpmock.RegisterResponder(http.MethodPost,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedAnalytics/opensearch/fakeAnalyticsID/prometheus/credentials/reset",
+		httpmock.NewStringResponder(200, `{"username": "prometheus", "password": "n3wPr0mS3cr3t"}`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-analytics", "prometheus", "credentials-reset", "fakeAnalyticsID", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(out, td.All(td.Contains("Username: prometheus"), td.Contains("Password: n3wPr0mS3cr3t")))
+}
+
+func (ms *MockSuite) TestManagedAnalyticsPrometheusInvalidEngineCmd(assert, require *td.T) {
+	registerManagedAnalyticsProbe("grafana")
+
+	out, err := cmd.Execute("cloud", "managed-analytics", "prometheus", "get", "fakeAnalyticsID", "--cloud-project", "fakeProjectID")
+
+	assert.CmpError(err)
+	assert.Cmp(out, td.Contains("🛑 engine grafana does not support Prometheus, valid engines: clickhouse, kafka, kafkaConnect, kafkaMirrorMaker, opensearch"))
+}

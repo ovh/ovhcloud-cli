@@ -40,8 +40,10 @@ Manage managed database services in the given cloud project
 * [ovhcloud cloud managed-database engine](ovhcloud_cloud_managed-database_engine.md)	 - List available database engines in the given cloud project
 * [ovhcloud cloud managed-database get](ovhcloud_cloud_managed-database_get.md)	 - Get a specific managed database service
 * [ovhcloud cloud managed-database list](ovhcloud_cloud_managed-database_list.md)	 - List your managed database services
+* [ovhcloud cloud managed-database maintenance](ovhcloud_cloud_managed-database_maintenance.md)	 - Manage maintenances in a specific managed database service
 * [ovhcloud cloud managed-database node-flavor](ovhcloud_cloud_managed-database_node-flavor.md)	 - List available database node flavors in the given cloud project
 * [ovhcloud cloud managed-database plan](ovhcloud_cloud_managed-database_plan.md)	 - List available database plans in the given cloud project
+* [ovhcloud cloud managed-database prometheus](ovhcloud_cloud_managed-database_prometheus.md)	 - Manage the Prometheus endpoint of a specific managed database service
 * [ovhcloud cloud managed-database role](ovhcloud_cloud_managed-database_role.md)	 - Manage roles in a specific managed database service
 * [ovhcloud cloud managed-database user](ovhcloud_cloud_managed-database_user.md)	 - Manage users in a specific managed database service
 

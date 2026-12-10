@@ -31,6 +31,7 @@ var (
 	ManagedAnalyticsBackupValidEngines      = []string{"clickhouse", "grafana", "opensearch"}
 	ManagedAnalyticsCertificateValidEngines = []string{"clickhouse", "kafka"}
 	ManagedAnalyticsTopicValidEngines       = []string{"kafka"}
+	ManagedAnalyticsPrometheusValidEngines  = []string{"clickhouse", "kafka", "kafkaConnect", "kafkaMirrorMaker", "opensearch"}
 
 	cloudprojectManagedAnalyticsColumnsToDisplay               = []string{"id", "engine", "currentState.version version", "currentState.description description", "currentState.status status"}
 	cloudprojectManagedAnalyticsDatabaseColumnsToDisplay       = []string{"id", "name", "default"}
@@ -42,6 +43,7 @@ var (
 	cloudprojectManagedAnalyticsBackupColumnsToDisplay         = []string{"id", "createdAt", "type", "status", "description"}
 	cloudprojectManagedAnalyticsTopicColumnsToDisplay          = []string{"id", "name", "partitions", "replication", "minimumInSyncReplicas", "retentionBytes", "retentionHours"}
 	cloudprojectManagedAnalyticsTopicACLColumnsToDisplay       = []string{"id", "username", "topic", "permission"}
+	cloudprojectManagedAnalyticsMaintenanceColumnsToDisplay    = []string{"id", "description", "status", "scheduledAt", "appliedAt"}
 
 	//go:embed templates/cloud_managed_analytics.tmpl
 	managedAnalyticsTemplate string
@@ -59,6 +61,10 @@ var (
 	managedAnalyticsTopicTemplate string
 	//go:embed templates/cloud_managed_analytics_topic_acl.tmpl
 	managedAnalyticsTopicACLTemplate string
+	//go:embed templates/cloud_managed_analytics_maintenance.tmpl
+	managedAnalyticsMaintenanceTemplate string
+	//go:embed templates/cloud_managed_analytics_prometheus.tmpl
+	managedAnalyticsPrometheusTemplate string
 
 	//go:embed parameter-samples/managed-analytics-create.json
 	ManagedAnalyticsCreationExample string
@@ -921,4 +927,110 @@ func DeleteManagedAnalyticsTopicACL(_ *cobra.Command, args []string) {
 	}
 
 	display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Topic ACL deleted successfully")
+}
+
+func ListManagedAnalyticsMaintenances(_ *cobra.Command, args []string) {
+	projectID, err := getConfiguredCloudProject()
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	engine, err := getManagedAnalyticsEngine(projectID, args[0], ManagedAnalyticsValidEngines, "maintenances")
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	common.ManageListRequestNoExpand(
+		databaseAnalyticsEndpoint(projectID, managedAnalyticsCategory, engine, args[0], "maintenance"),
+		cloudprojectManagedAnalyticsMaintenanceColumnsToDisplay,
+		flags.GenericFilters,
+	)
+}
+
+func GetManagedAnalyticsMaintenance(_ *cobra.Command, args []string) {
+	projectID, err := getConfiguredCloudProject()
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	engine, err := getManagedAnalyticsEngine(projectID, args[0], ManagedAnalyticsValidEngines, "maintenances")
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	common.ManageObjectRequest(
+		databaseAnalyticsEndpoint(projectID, managedAnalyticsCategory, engine, args[0], "maintenance"),
+		args[1],
+		managedAnalyticsMaintenanceTemplate,
+	)
+}
+
+func ApplyManagedAnalyticsMaintenance(_ *cobra.Command, args []string) {
+	projectID, err := getConfiguredCloudProject()
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	engine, err := getManagedAnalyticsEngine(projectID, args[0], ManagedAnalyticsValidEngines, "maintenances")
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	var maintenance map[string]any
+	if err := httpLib.Client.Post(databaseAnalyticsEndpoint(projectID, managedAnalyticsCategory, engine, args[0], "maintenance"), nil, &maintenance); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to apply maintenance: %s", err)
+		return
+	}
+
+	display.OutputInfo(&flags.OutputFormatConfig, maintenance, "✅ Maintenance %s is being applied", maintenance["id"])
+}
+
+func GetManagedAnalyticsPrometheus(_ *cobra.Command, args []string) {
+	projectID, err := getConfiguredCloudProject()
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	engine, err := getManagedAnalyticsEngine(projectID, args[0], ManagedAnalyticsPrometheusValidEngines, "Prometheus")
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	var prometheus map[string]any
+	if err := httpLib.Client.Get(databaseAnalyticsEndpoint(projectID, managedAnalyticsCategory, engine, args[0], "prometheus"), &prometheus); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to fetch Prometheus endpoint: %s", err)
+		return
+	}
+
+	display.OutputObject(prometheus, "", managedAnalyticsPrometheusTemplate, &flags.OutputFormatConfig)
+}
+
+func ResetManagedAnalyticsPrometheusCredentials(_ *cobra.Command, args []string) {
+	projectID, err := getConfiguredCloudProject()
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	engine, err := getManagedAnalyticsEngine(projectID, args[0], ManagedAnalyticsPrometheusValidEngines, "Prometheus")
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
+		return
+	}
+
+	var access map[string]any
+	if err := httpLib.Client.Post(databaseAnalyticsEndpoint(projectID, managedAnalyticsCategory, engine, args[0], "prometheus", "credentials", "reset"), nil, &access); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to reset Prometheus credentials: %s", err)
+		return
+	}
+
+	display.OutputInfo(&flags.OutputFormatConfig, access, "✅ Prometheus credentials reset successfully\n⚠️ Save this password now, it will not be shown again:\n\nUsername: %s\nPassword: %s", access["username"], access["password"])
 }

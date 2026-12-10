@@ -5,6 +5,7 @@
 package cmd_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -659,4 +660,105 @@ func (ms *MockSuite) TestManagedDatabaseBackupRestoreInvalidEngineCmd(assert, re
 
 	assert.CmpError(err)
 	assert.Cmp(out, td.Contains("🛑 invalid engine mysql, valid values: mongodb"))
+}
+
+// ── Maintenance ───────────────────────────────────────────────────────────────
+
+func (ms *MockSuite) TestManagedDatabaseMaintenanceListCmd(assert, require *td.T) {
+	registerManagedDatabaseProbe("postgresql")
+	httpmock.RegisterResponder(http.MethodGet,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedDatabase/postgresql/fakeDatabaseID/maintenance",
+		httpmock.NewStringResponder(200, `[{"id": "fakeMaintenanceID", "description": "Upgrade to PostgreSQL 16.4", "status": "SCHEDULED", "scheduledAt": "2026-12-10T02:00:00Z", "appliedAt": null, "checksum": "fakeChecksum"}]`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-database", "maintenance", "list", "fakeDatabaseID", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(out, td.All(td.Contains("fakeMaintenanceID"), td.Contains("Upgrade to PostgreSQL 16.4"), td.Contains("SCHEDULED")))
+}
+
+func (ms *MockSuite) TestManagedDatabaseMaintenanceGetCmd(assert, require *td.T) {
+	registerManagedDatabaseProbe("postgresql")
+	httpmock.RegisterResponder(http.MethodGet,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedDatabase/postgresql/fakeDatabaseID/maintenance/fakeMaintenanceID",
+		httpmock.NewStringResponder(200, `{"id": "fakeMaintenanceID", "description": "Upgrade to PostgreSQL 16.4", "status": "SCHEDULED", "scheduledAt": "2026-12-10T02:00:00Z", "appliedAt": null, "checksum": "fakeChecksum"}`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-database", "maintenance", "get", "fakeDatabaseID", "fakeMaintenanceID", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(out, td.All(td.Contains("Upgrade to PostgreSQL 16.4"), td.Contains("2026-12-10T02:00:00Z"), td.Not(td.Contains("no value"))))
+}
+
+func (ms *MockSuite) TestManagedDatabaseMaintenanceApplyCmd(assert, require *td.T) {
+	registerManagedDatabaseProbe("mysql")
+	httpmock.RegisterResponder(http.MethodPost,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedDatabase/mysql/fakeDatabaseID/maintenance",
+		httpmock.NewStringResponder(201, `{"id": "fakeMaintenanceID", "description": "Upgrade to MySQL 8.0.40", "status": "APPLYING", "scheduledAt": "2026-12-10T02:00:00Z", "appliedAt": null}`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-database", "maintenance", "apply", "fakeDatabaseID", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.String(out, "✅ Maintenance fakeMaintenanceID is being applied")
+}
+
+func (ms *MockSuite) TestManagedDatabaseMaintenanceApplyNothingPendingCmd(assert, require *td.T) {
+	registerManagedDatabaseProbe("mysql")
+	httpmock.RegisterResponder(http.MethodPost,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedDatabase/mysql/fakeDatabaseID/maintenance",
+		httpmock.NewStringResponder(404, `{"class": "Client::NotFound", "message": "no maintenance window to apply on this service"}`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-database", "maintenance", "apply", "fakeDatabaseID", "--cloud-project", "fakeProjectID")
+
+	assert.CmpError(err)
+	assert.Cmp(out, td.Contains("🛑 failed to apply maintenance"))
+	assert.Cmp(out, td.Contains("no maintenance window to apply on this service"))
+}
+
+// ── Prometheus ────────────────────────────────────────────────────────────────
+
+func (ms *MockSuite) TestManagedDatabasePrometheusGetCmd(assert, require *td.T) {
+	registerManagedDatabaseProbe("mongodb")
+	httpmock.RegisterResponder(http.MethodGet,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedDatabase/mongodb/fakeDatabaseID/prometheus",
+		httpmock.NewStringResponder(200, `{"username": "prometheus", "srvDomain": "mongodb-fake.database.cloud.ovh.net", "targets": [{"host": "node1-fake.database.cloud.ovh.net", "port": 9273}, {"host": "node2-fake.database.cloud.ovh.net", "port": 9273}]}`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-database", "prometheus", "get", "fakeDatabaseID", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(out, td.All(
+		td.Contains("prometheus"),
+		td.Contains("mongodb-fake.database.cloud.ovh.net"),
+		td.Contains("node1-fake.database.cloud.ovh.net:9273"),
+		td.Contains("node2-fake.database.cloud.ovh.net:9273"),
+	))
+}
+
+func (ms *MockSuite) TestManagedDatabasePrometheusCredentialsResetCmd(assert, require *td.T) {
+	registerManagedDatabaseProbe("postgresql")
+	httpmock.RegisterResponder(http.MethodPost,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedDatabase/postgresql/fakeDatabaseID/prometheus/credentials/reset",
+		httpmock.NewStringResponder(200, `{"username": "prometheus", "password": "n3wPr0mS3cr3t"}`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-database", "prometheus", "credentials-reset", "fakeDatabaseID", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(out, td.All(td.Contains("Username: prometheus"), td.Contains("Password: n3wPr0mS3cr3t")))
+}
+
+func (ms *MockSuite) TestManagedDatabasePrometheusCredentialsResetJSONCmd(assert, require *td.T) {
+	registerManagedDatabaseProbe("postgresql")
+	httpmock.RegisterResponder(http.MethodPost,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedDatabase/postgresql/fakeDatabaseID/prometheus/credentials/reset",
+		httpmock.NewStringResponder(200, `{"username": "prometheus", "password": "n3wPr0mS3cr3t"}`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-database", "prometheus", "credentials-reset", "fakeDatabaseID", "--cloud-project", "fakeProjectID", "-o", "json")
+
+	require.CmpNoError(err)
+	assert.Cmp(json.RawMessage(out), td.JSON(`{"message": $1, "details": {"username": "prometheus", "password": "n3wPr0mS3cr3t"}}`, td.Ignore()))
 }
