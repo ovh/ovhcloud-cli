@@ -32,4 +32,5 @@ Retrieve information and manage your OKMS (Key Management Services)
 * [ovhcloud](ovhcloud.md)	 - CLI to manage your OVHcloud services
 * [ovhcloud okms get](ovhcloud_okms_get.md)	 - Retrieve information of a specific OKMS
 * [ovhcloud okms list](ovhcloud_okms_list.md)	 - List your Okms services
+* [ovhcloud okms secret](ovhcloud_okms_secret.md)	 - Manage the secrets of the given OKMS
 
