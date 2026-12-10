@@ -108,6 +108,44 @@ consumer_key=ck789
 	td.Cmp(t, consumerKey, "ck789")
 }
 
+func TestGetProfileTokenCredentials(t *testing.T) {
+	for _, env := range []string{"OVH_CLIENT_ID", "OVH_CLIENT_SECRET", "OVH_ACCESS_TOKEN"} {
+		t.Setenv(env, "")
+	}
+
+	cfg := newTestConfig(`
+[profile:service]
+endpoint=ovh-eu
+client_id=id123
+client_secret=secret456
+
+[profile:token]
+endpoint=ovh-eu
+access_token=token789
+`)
+
+	clientID, clientSecret, accessToken, err := GetProfileTokenCredentials(cfg, "service")
+	td.Require(t).CmpNoError(err)
+	td.Cmp(t, clientID, "id123")
+	td.Cmp(t, clientSecret, "secret456")
+	td.Cmp(t, accessToken, "")
+
+	clientID, clientSecret, accessToken, err = GetProfileTokenCredentials(cfg, "token")
+	td.Require(t).CmpNoError(err)
+	td.Cmp(t, clientID, "")
+	td.Cmp(t, clientSecret, "")
+	td.Cmp(t, accessToken, "token789")
+
+	// Environment variables take precedence
+	t.Setenv("OVH_ACCESS_TOKEN", "fromenv")
+	_, _, accessToken, err = GetProfileTokenCredentials(cfg, "token")
+	td.Require(t).CmpNoError(err)
+	td.Cmp(t, accessToken, "fromenv")
+
+	_, _, _, err = GetProfileTokenCredentials(cfg, "nonexistent")
+	td.CmpError(t, err)
+}
+
 func TestGetProfileCredentials_NotFound(t *testing.T) {
 	cfg := newTestConfig(`
 [default]
