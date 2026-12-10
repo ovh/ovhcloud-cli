@@ -135,6 +135,7 @@ func GetManagedDatabase(_ *cobra.Command, args []string) {
 }
 
 func CreateManagedDatabasePreRun(_ *cobra.Command, _ []string) error {
+	ManagedDatabaseSpec.Engine = engineSegment(ManagedDatabaseSpec.Engine, ManagedDatabaseValidEngines)
 	if !slices.Contains(ManagedDatabaseValidEngines, ManagedDatabaseSpec.Engine) {
 		display.OutputError(&flags.OutputFormatConfig, "invalid engine %s, valid values: %s", ManagedDatabaseSpec.Engine, strings.Join(ManagedDatabaseValidEngines, ", "))
 		return fmt.Errorf("invalid engine %s", ManagedDatabaseSpec.Engine)
