@@ -82,5 +82,55 @@ func initCloudUserCommand(cloudCmd *cobra.Command) {
 	markFlagsMutuallyExclusive(s3PolicyCreateCmd, "policy", "from-file", "editor")
 	s3PolicyCmd.AddCommand(s3PolicyCreateCmd)
 
+	// Role commands
+	roleCmd := &cobra.Command{
+		Use:   "role",
+		Short: "Manage the roles of users",
+	}
+	userCmd.AddCommand(roleCmd)
+
+	roleListCmd := &cobra.Command{
+		Use:               "list <user_id>",
+		Aliases:           []string{"ls"},
+		Short:             "List the roles of the given user",
+		ValidArgsFunction: completion.CloudResources("/v1/cloud/project/%s/user"),
+		Run:               cloud.ListCloudUserRoles,
+		Args:              cobra.ExactArgs(1),
+	}
+	roleCmd.AddCommand(withFilterFlag(roleListCmd))
+
+	roleCmd.AddCommand(&cobra.Command{
+		Use:               "add <user_id> <role>",
+		Short:             "Add a role, given by name or by ID, to the given user",
+		ValidArgsFunction: completion.CloudResources("/v1/cloud/project/%s/user"),
+		Run:               cloud.AddCloudUserRole,
+		Args:              cobra.ExactArgs(2),
+	})
+
+	roleCmd.AddCommand(&cobra.Command{
+		Use:   "set <user_id> [<role>...]",
+		Short: "Replace the roles of the given user",
+		Long: `Replace the roles of the given user with the given ones, by name or by ID.
+
+Given no role, the user is left without any: a user created without a role is
+given the "administrator" one.`,
+		Example: `  # Give two roles to a user, and only these
+  ovhcloud cloud user role set 123456 objectstore_operator compute_operator
+
+  # Remove all the roles of a user
+  ovhcloud cloud user role set 123456`,
+		ValidArgsFunction: completion.CloudResources("/v1/cloud/project/%s/user"),
+		Run:               cloud.SetCloudUserRoles,
+		Args:              cobra.MinimumNArgs(1),
+	})
+
+	roleCmd.AddCommand(&cobra.Command{
+		Use:               "delete <user_id> <role>",
+		Short:             "Delete a role, given by name or by ID, from the given user",
+		ValidArgsFunction: completion.CloudResources("/v1/cloud/project/%s/user"),
+		Run:               cloud.DeleteCloudUserRole,
+		Args:              cobra.ExactArgs(2),
+	})
+
 	cloudCmd.AddCommand(userCmd)
 }
