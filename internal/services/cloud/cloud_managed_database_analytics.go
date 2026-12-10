@@ -158,6 +158,19 @@ func listDatabaseAnalyticsServices(projectID, category string, engines, columnsT
 	display.RenderTable(services, columnsToDisplay, &flags.OutputFormatConfig)
 }
 
+// engineSegment returns the engine of valid that name designates, spelled as in
+// the URL: name may also be spelled as the API lists engines (KAFKA_CONNECT for
+// kafkaConnect). Any other name is returned unchanged.
+func engineSegment(name string, valid []string) string {
+	key := strings.ReplaceAll(name, "_", "")
+	for _, engine := range valid {
+		if strings.EqualFold(key, engine) {
+			return engine
+		}
+	}
+	return name
+}
+
 // newAuthorizedIps returns the authorized IPs of the given CIDR blocks, or nil
 // when there are none.
 func newAuthorizedIps(cidrs []string) *databaseAnalyticsAuthorizedIps {

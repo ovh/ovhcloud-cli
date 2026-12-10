@@ -173,6 +173,7 @@ func GetManagedAnalytics(_ *cobra.Command, args []string) {
 }
 
 func CreateManagedAnalyticsPreRun(_ *cobra.Command, _ []string) error {
+	ManagedAnalyticsSpec.Engine = engineSegment(ManagedAnalyticsSpec.Engine, ManagedAnalyticsValidEngines)
 	if !slices.Contains(ManagedAnalyticsValidEngines, ManagedAnalyticsSpec.Engine) {
 		display.OutputError(&flags.OutputFormatConfig, "invalid engine %s, valid values: %s", ManagedAnalyticsSpec.Engine, strings.Join(ManagedAnalyticsValidEngines, ", "))
 		return fmt.Errorf("invalid engine %s", ManagedAnalyticsSpec.Engine)

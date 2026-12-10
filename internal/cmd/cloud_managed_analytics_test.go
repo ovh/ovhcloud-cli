@@ -91,6 +91,19 @@ func (ms *MockSuite) TestManagedAnalyticsCreateCmd(assert, require *td.T) {
 	assert.String(out, `✅ Managed analytics service created successfully (id: fakeAnalyticsID)`)
 }
 
+// The engine may be spelled as `engine list` shows it.
+func (ms *MockSuite) TestManagedAnalyticsCreateWithListedEngineCmd(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodPost,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedAnalytics/kafkaConnect",
+		httpmock.NewStringResponder(200, `{"id": "fakeAnalyticsID"}`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-analytics", "create", "--cloud-project", "fakeProjectID", "--engine", "KAFKA_CONNECT", "--version", "3", "--plan", "business", "--nodes-list", "db1-4:eu-west-gra")
+
+	require.CmpNoError(err)
+	assert.String(out, `✅ Managed analytics service created successfully (id: fakeAnalyticsID)`)
+}
+
 func (ms *MockSuite) TestManagedAnalyticsCreateInvalidEngineCmd(assert, require *td.T) {
 	out, err := cmd.Execute("cloud", "managed-analytics", "create", "--cloud-project", "fakeProjectID", "--engine", "invalid", "--version", "1", "--plan", "essential", "--nodes-list", "db1-4:eu-west-gra")
 

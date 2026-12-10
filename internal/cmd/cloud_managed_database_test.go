@@ -186,6 +186,19 @@ func (ms *MockSuite) TestManagedDatabaseCreateHeterogeneousNodesListCmd(assert, 
 	assert.Cmp(out, td.Contains("🛑 invalid nodes list: all nodes must have the same flavor and region"))
 }
 
+// The engine may be spelled as `engine list` shows it.
+func (ms *MockSuite) TestManagedDatabaseCreateWithListedEngineCmd(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodPost,
+		"https://eu.api.ovh.com/v2/publicCloud/project/fakeProjectID/managedDatabase/postgresql",
+		httpmock.NewStringResponder(200, `{"id": "0f0c43f0-979a-11f0-94fd-0050568ce122"}`),
+	)
+
+	out, err := cmd.Execute("cloud", "managed-database", "create", "--cloud-project", "fakeProjectID", "--engine", "POSTGRESQL", "--version", "17", "--plan", "essential", "--nodes-list", "db1-4:eu-west-gra")
+
+	require.CmpNoError(err)
+	assert.String(out, `✅ Managed database created successfully (id: 0f0c43f0-979a-11f0-94fd-0050568ce122)`)
+}
+
 func (ms *MockSuite) TestManagedDatabaseCreateInvalidEngineCmd(assert, require *td.T) {
 	out, err := cmd.Execute("cloud", "managed-database", "create", "--cloud-project", "fakeProjectID", "--engine", "invalid", "--version", "1", "--plan", "essential", "--nodes-list", "db1-4:eu-west-gra")
 
