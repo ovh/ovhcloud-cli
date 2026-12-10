@@ -102,7 +102,7 @@ or users can't drive the new/changed fields.
 **v1** (`cloud.json`, `me.json`, …): full spec minus `x-code-samples`, refreshed with
 `make schemas UNIVERSE=<name>`.
 
-**v2** (`cloud_v2.json`): a **hand-curated subset** — only the paths the CLI actually exposes plus
+**v2** (`cloud_v2.json`, `okms_v2.json`): a **hand-curated subset** — only the paths the CLI actually exposes plus
 the schemas those paths reference (transitively) and OVH's standard scalar types. There is no `make`
 target; it is maintained manually (only public — alpha/beta/stable — paths are curated in, never
 `Internal use only` ones).

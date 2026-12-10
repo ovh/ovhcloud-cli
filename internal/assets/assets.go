@@ -56,6 +56,9 @@ var (
 	//go:embed api-schemas/ldp.json
 	LdpOpenapiSchema []byte
 
+	//go:embed api-schemas/okms_v2.json
+	OkmsV2OpenapiSchema []byte
+
 	//go:embed api-schemas/overthebox.json
 	OvertheboxOpenapiSchema []byte
 
