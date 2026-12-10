@@ -11,13 +11,16 @@ ovhcloud login [flags]
 ```
 ovhcloud login
 ovhcloud login --profile work
+ovhcloud login --oauth2
 ```
 
 ### Options
 
 ```
-  -h, --help             help for login
-      --profile string   Store credentials under the given profile name
+  -h, --help                  help for login
+      --oauth2                Log in through a browser with the OAuth2 authorization code flow, and store the access token
+      --profile string        Store credentials under the given profile name
+      --redirect-url string   Callback URL of the OAuth2 client (with --oauth2). The CLI listens on it when it is a plain HTTP loopback URL with a port, e.g. http://localhost:8000/callback (default "https://localhost/callback")
 ```
 
 ### Options inherited from parent commands
