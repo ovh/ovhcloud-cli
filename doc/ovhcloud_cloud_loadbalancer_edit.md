@@ -10,9 +10,11 @@ ovhcloud cloud loadbalancer edit <loadbalancer_id> [flags]
 
 ```
       --description string   Description of the loadbalancer
+      --detach-floating-ip   Detach the floating IP from the loadbalancer VIP
       --editor               Use a text editor to define parameters
   -h, --help                 help for edit
       --name string          Name of the loadbalancer
+      --network-ip string    Existing floating IP to attach to the loadbalancer VIP, replacing the one attached if any
       --size string          Size of the loadbalancer (SMALL, MEDIUM, LARGE, XL). A different size resizes the loadbalancer in place and can briefly interrupt traffic
 ```
 
