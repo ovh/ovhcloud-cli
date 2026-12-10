@@ -420,3 +420,46 @@ default_cloud_project=proj-from-legacy
 	// Clean up
 	ActiveProfileOverride = ""
 }
+
+func TestLoadINI_ConfigFileEnv(t *testing.T) {
+	dir := t.TempDir()
+
+	// A file in a default location must be ignored
+	defaultPath := filepath.Join(dir, "default.conf")
+	td.Require(t).CmpNoError(os.WriteFile(defaultPath, []byte("[default]\nendpoint=ovh-ca\n"), 0600))
+	old := ConfigPaths
+	ConfigPaths = []string{defaultPath}
+	t.Cleanup(func() { ConfigPaths = old })
+
+	envPath := filepath.Join(dir, "env.conf")
+	td.Require(t).CmpNoError(os.WriteFile(envPath, []byte("[default]\nendpoint=ovh-eu\n"), 0600))
+	t.Setenv("OVH_CONFIG_FILE", envPath)
+
+	cfg, path := LoadINI()
+	td.Cmp(t, path, envPath)
+	td.Cmp(t, cfg.Section("default").Key("endpoint").String(), "ovh-eu")
+}
+
+func TestLoadINI_ConfigFileEnv_NotExisting(t *testing.T) {
+	dir := t.TempDir()
+
+	defaultPath := filepath.Join(dir, "default.conf")
+	td.Require(t).CmpNoError(os.WriteFile(defaultPath, []byte("[default]\nendpoint=ovh-ca\n"), 0600))
+	old := ConfigPaths
+	ConfigPaths = []string{defaultPath}
+	t.Cleanup(func() { ConfigPaths = old })
+
+	envPath := filepath.Join(dir, "env.conf")
+	t.Setenv("OVH_CONFIG_FILE", envPath)
+
+	// The file is returned empty, and the configuration is written to it
+	cfg, path := LoadINI()
+	td.Cmp(t, path, envPath)
+	td.Cmp(t, cfg.Section("default").HasKey("endpoint"), false)
+
+	td.Require(t).CmpNoError(SetConfigValue(cfg, path, "default", "endpoint", "ovh-eu"))
+
+	cfg, path = LoadINI()
+	td.Cmp(t, path, envPath)
+	td.Cmp(t, cfg.Section("default").Key("endpoint").String(), "ovh-eu")
+}

@@ -17,6 +17,8 @@ The CLI will successively attempt to locate a configuration file in:
 2. Current user's home directory: ``~/.ovh.conf``
 3. System wide configuration: ``/etc/ovh.conf``
 
+To use a single configuration file in another location, set the ``OVH_CONFIG_FILE`` environment variable to its path. The three locations above are then ignored, and the CLI writes its configuration (``ovhcloud login``, ``ovhcloud config``) to this file, which is created if it does not exist.
+
 It is an `ini` file having the following structure:
 
 ```ini
