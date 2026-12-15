@@ -1992,18 +1992,16 @@ func (ms *MockSuite) TestCloudInstanceReinstallInitFileCmd(assert, require *td.T
 	assert.Cmp(out, td.Contains("Parameter file written at "+file))
 	assert.Cmp(httpmock.GetTotalCallCount(), 0)
 
-	// Reinstall-safe example: no checksum, networks, volumes or name.
+	// Reinstall-safe example: no checksum, flavor, networks, volumes or name.
 	content, err := os.ReadFile(file)
 	require.CmpNoError(err)
 	assert.Cmp(json.RawMessage(content), td.JSON(`{
 		"targetSpec": {
 			"image": { "id": $image },
-			"flavor": { "id": $flavor },
 			"userData": $userData
 		}
 	}`,
 		td.Tag("image", td.NotEmpty()),
-		td.Tag("flavor", td.NotEmpty()),
 		td.Tag("userData", td.NotEmpty())))
 }
 

@@ -18,7 +18,7 @@ There are four ways to define the parameters:
 
 	ovhcloud cloud instance reinstall c7e272d4-4c11-11f0-bf07-0050568ce122 --image-selector
 
-3. Using a file (image, flavor, userData), or its content on stdin; --image overrides its image:
+3. Using a file (image, userData; add targetSpec.flavor.id to resize too), or its content on stdin; --image overrides its image:
 
 	ovhcloud cloud instance reinstall --init-file ./reinstall.json
 	ovhcloud cloud instance reinstall c7e272d4-4c11-11f0-bf07-0050568ce122 --from-file ./reinstall.json
