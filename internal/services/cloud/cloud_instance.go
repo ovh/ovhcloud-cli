@@ -616,7 +616,7 @@ func writeReinstallExample(path string, replace bool) error {
 	return nil
 }
 
-// readReinstallInput returns the body given on stdin or with --from-file, nil if none (an empty pipe is none).
+// readReinstallInput returns the body given with --from-file, else on stdin, nil if none (an empty pipe is none).
 func readReinstallInput() (map[string]any, error) {
 	var (
 		data   []byte
@@ -625,6 +625,12 @@ func readReinstallInput() (map[string]any, error) {
 	)
 
 	switch {
+	case flags.ParametersFile != "":
+		log.Print("Flag --from-file used, --image overrides the file values")
+		source = "file"
+		if data, err = os.ReadFile(flags.ParametersFile); err != nil {
+			return nil, fmt.Errorf("failed to open given file: %w", err)
+		}
 	case utils.IsInputFromPipe():
 		source = "data"
 		if data, err = io.ReadAll(os.Stdin); err != nil {
@@ -632,12 +638,6 @@ func readReinstallInput() (map[string]any, error) {
 		}
 		if len(bytes.TrimSpace(data)) == 0 {
 			return nil, nil
-		}
-	case flags.ParametersFile != "":
-		log.Print("Flag --from-file used, --image overrides the file values")
-		source = "file"
-		if data, err = os.ReadFile(flags.ParametersFile); err != nil {
-			return nil, fmt.Errorf("failed to open given file: %w", err)
 		}
 	default:
 		return nil, nil

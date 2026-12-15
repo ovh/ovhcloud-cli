@@ -1874,6 +1874,34 @@ func (ms *MockSuite) TestCloudInstanceReinstallFromFileImageOverrideCmd(assert, 
 	require.CmpNoError(err)
 }
 
+func (ms *MockSuite) TestCloudInstanceReinstallFromFileEmptyPipeCmd(assert, require *td.T) {
+	// An empty stdin pipe (CI, cron, ssh) must not hide --from-file.
+	stdin, stdinWriter, err := os.Pipe()
+	require.CmpNoError(err)
+	require.CmpNoError(stdinWriter.Close())
+
+	originalStdin := os.Stdin
+	os.Stdin = stdin
+	defer func() { os.Stdin = originalStdin }()
+
+	file := writeReinstallParameters(assert, `{
+		"targetSpec": {
+			"flavor": { "id": "flavor-b3-8" },
+			"userData": "I2Nsb3VkLWNvbmZpZwo="
+		}
+	}`)
+
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, instanceV2Response))
+	httpmock.RegisterMatcherResponder(http.MethodPut, instanceV2Endpoint,
+		tdhttpmock.JSONBody(expectedInstanceReinstallPutBody("image-rocky-9", "flavor-b3-8", `, "userData": "I2Nsb3VkLWNvbmZpZwo="`)),
+		httpmock.NewStringResponder(202, `{"id": "fakeInstanceID", "resourceStatus": "UPDATING"}`))
+
+	_, err = cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--from-file", file, "--image", "image-rocky-9", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+}
+
 func (ms *MockSuite) TestCloudInstanceReinstallFromFileReplacesListsCmd(assert, require *td.T) {
 	// A list of the file replaces the current one.
 	file := writeReinstallParameters(assert, `{
