@@ -22,6 +22,7 @@ var (
 	IpOpenapiSchema                              []byte
 	IploadbalancingOpenapiSchema                 []byte
 	LdpOpenapiSchema                             []byte
+	OkmsV2OpenapiSchema                          []byte
 	OvertheboxOpenapiSchema                      []byte
 	OvhcloudconnectOpenapiSchema                 []byte
 	PackxdslOpenapiSchema                        []byte
