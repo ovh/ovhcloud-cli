@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/jarcoal/httpmock"
@@ -1777,4 +1778,292 @@ func (ms *MockSuite) TestCloudInstanceSetFlavorMissingFlavorCmd(assert, require 
 	require.CmpError(err)
 	assert.Contains(err.Error(), "Flavor ID is required")
 	assert.Cmp(httpmock.GetTotalCallCount(), 0)
+}
+
+// expectedInstanceReinstallPutBody is instanceV2Response's PUT body with the given image, flavor and extra fields.
+func expectedInstanceReinstallPutBody(image, flavor, extraFields string) td.TestDeep {
+	return td.JSON(`{
+		"checksum": "abc123",
+		"targetSpec": {
+			"name": "my-instance",
+			"flavor": { "id": "` + flavor + `" },
+			"image": { "id": "` + image + `" },
+			"networks": [
+				{ "autoAssignPublicIp": true },
+				{ "id": "private-net-id", "subnetId": "private-subnet-id", "ip": "10.1.2.155" }
+			],
+			"powerState": "ACTIVE",
+			"securityGroups": [ { "id": "sg-default" } ],
+			"volumes": [ { "id": "volume-1" } ]` + extraFields + `
+		}
+	}`)
+}
+
+// writeReinstallParameters writes content to a temporary file and returns its path.
+func writeReinstallParameters(t *td.T, content string) string {
+	path := filepath.Join(t.TempDir(), "reinstall.json")
+	t.Require().CmpNoError(os.WriteFile(path, []byte(content), 0o600))
+	return path
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallCmd(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, instanceV2Response))
+
+	// Checksum of the GET + whole editable targetSpec with the new image.
+	httpmock.RegisterMatcherResponder(http.MethodPut, instanceV2Endpoint,
+		tdhttpmock.JSONBody(expectedInstanceReinstallPutBody("image-ubuntu-24", "flavor-d2-2", "")),
+		httpmock.NewStringResponder(202, `{"id": "fakeInstanceID", "resourceStatus": "UPDATING"}`))
+
+	out, err := cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--image", "image-ubuntu-24", "--cloud-project", "fakeProjectID", "-o", "json")
+
+	require.CmpNoError(err)
+	assert.Cmp(json.RawMessage(out), td.JSON(`{"message": "⚡️ Instance fakeInstanceID reinstallation started…"}`))
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallWaitCmd(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, instanceV2Response))
+	httpmock.RegisterResponder(http.MethodPut, instanceV2Endpoint,
+		httpmock.NewStringResponder(202, `{"id": "fakeInstanceID", "resourceStatus": "UPDATING"}`))
+
+	out, err := cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--image", "image-ubuntu-24", "--wait", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(out, td.Contains("✅ Instance fakeInstanceID reinstalled"))
+	assert.Cmp(httpmock.GetCallCountInfo()["GET "+instanceV2Endpoint], 2)
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallFromFileCmd(assert, require *td.T) {
+	file := writeReinstallParameters(assert, `{
+		"targetSpec": {
+			"image": { "id": "image-ubuntu-24" },
+			"flavor": { "id": "flavor-b3-8" },
+			"userData": "I2Nsb3VkLWNvbmZpZwo="
+		}
+	}`)
+
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, instanceV2Response))
+	httpmock.RegisterMatcherResponder(http.MethodPut, instanceV2Endpoint,
+		tdhttpmock.JSONBody(expectedInstanceReinstallPutBody("image-ubuntu-24", "flavor-b3-8", `, "userData": "I2Nsb3VkLWNvbmZpZwo="`)),
+		httpmock.NewStringResponder(202, `{"id": "fakeInstanceID", "resourceStatus": "UPDATING"}`))
+
+	out, err := cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--from-file", file, "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(out, td.Contains("Instance fakeInstanceID reinstallation started"))
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallFromFileImageOverrideCmd(assert, require *td.T) {
+	file := writeReinstallParameters(assert, `{
+		"targetSpec": {
+			"image": { "id": "image-ubuntu-24" },
+			"flavor": { "id": "flavor-b3-8" }
+		}
+	}`)
+
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, instanceV2Response))
+	httpmock.RegisterMatcherResponder(http.MethodPut, instanceV2Endpoint,
+		tdhttpmock.JSONBody(expectedInstanceReinstallPutBody("image-rocky-9", "flavor-b3-8", "")),
+		httpmock.NewStringResponder(202, `{"id": "fakeInstanceID", "resourceStatus": "UPDATING"}`))
+
+	_, err := cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--from-file", file, "--image", "image-rocky-9", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallFromFileReplacesListsCmd(assert, require *td.T) {
+	// A list of the file replaces the current one.
+	file := writeReinstallParameters(assert, `{
+		"targetSpec": {
+			"image": { "id": "image-ubuntu-24" },
+			"volumes": [ { "id": "volume-2" } ]
+		}
+	}`)
+
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, instanceV2Response))
+	httpmock.RegisterMatcherResponder(http.MethodPut, instanceV2Endpoint,
+		tdhttpmock.JSONBody(td.JSONPointer("/targetSpec/volumes", td.JSON(`[ { "id": "volume-2" } ]`))),
+		httpmock.NewStringResponder(202, `{"id": "fakeInstanceID", "resourceStatus": "UPDATING"}`))
+
+	_, err := cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--from-file", file, "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallFromPipeCmd(assert, require *td.T) {
+	stdin, stdinWriter, err := os.Pipe()
+	require.CmpNoError(err)
+	_, err = stdinWriter.WriteString(`{"checksum": "def456", "targetSpec": {"image": {"id": "image-ubuntu-24"}}}`)
+	require.CmpNoError(err)
+	require.CmpNoError(stdinWriter.Close())
+
+	originalStdin := os.Stdin
+	os.Stdin = stdin
+	defer func() { os.Stdin = originalStdin }()
+
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, instanceV2Response))
+	// A checksum given as input replaces the one of the GET.
+	httpmock.RegisterMatcherResponder(http.MethodPut, instanceV2Endpoint,
+		tdhttpmock.JSONBody(td.All(
+			td.JSONPointer("/checksum", "def456"),
+			td.JSONPointer("/targetSpec/image/id", "image-ubuntu-24"),
+		)),
+		httpmock.NewStringResponder(202, `{"id": "fakeInstanceID", "resourceStatus": "UPDATING"}`))
+
+	_, err = cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallSameImageCmd(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, instanceV2Response))
+
+	_, err := cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--image", "image-debian-12", "--cloud-project", "fakeProjectID")
+
+	require.CmpError(err)
+	assert.Cmp(err.Error(), td.Contains("instance fakeInstanceID already runs image image-debian-12: API v2 reinstalls only when the image or userData changes"))
+	assert.Cmp(httpmock.GetCallCountInfo()["PUT "+instanceV2Endpoint], 0)
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallNullUserDataCmd(assert, require *td.T) {
+	// A null userData keeps the current one: no rebuild.
+	file := writeReinstallParameters(assert, `{"targetSpec": {"userData": null}}`)
+
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, instanceV2Response))
+
+	_, err := cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--from-file", file, "--cloud-project", "fakeProjectID")
+
+	require.CmpError(err)
+	assert.Cmp(err.Error(), td.Contains("already runs image image-debian-12"))
+	assert.Cmp(httpmock.GetCallCountInfo()["PUT "+instanceV2Endpoint], 0)
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallSameImageWithUserDataCmd(assert, require *td.T) {
+	for _, userData := range []string{`"I2Nsb3VkLWNvbmZpZwo="`, `""`} {
+		file := writeReinstallParameters(assert, `{"targetSpec": {"userData": `+userData+`}}`)
+
+		httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+			httpmock.NewStringResponder(200, instanceV2Response))
+		// A userData change ("" clears it) rebuilds on the current image.
+		httpmock.RegisterMatcherResponder(http.MethodPut, instanceV2Endpoint,
+			tdhttpmock.JSONBody(expectedInstanceReinstallPutBody("image-debian-12", "flavor-d2-2", `, "userData": `+userData)),
+			httpmock.NewStringResponder(202, `{"id": "fakeInstanceID", "resourceStatus": "UPDATING"}`))
+
+		_, err := cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--from-file", file, "--cloud-project", "fakeProjectID")
+
+		require.CmpNoError(err, "userData %s", userData)
+
+		httpmock.Reset()
+		cmd.PostExecute()
+	}
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallNoImageCmd(assert, require *td.T) {
+	// An instance booted from a volume has no image to reinstall from.
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, `{
+			"id": "fakeInstanceID",
+			"checksum": "abc123",
+			"resourceStatus": "READY",
+			"targetSpec": { "name": "my-instance", "flavor": { "id": "flavor-d2-2" }, "image": null },
+			"currentState": { "name": "my-instance", "image": null }
+		}`))
+
+	_, err := cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--cloud-project", "fakeProjectID")
+
+	require.CmpError(err)
+	assert.Cmp(err.Error(), td.Contains("no image to reinstall instance fakeInstanceID with"))
+	assert.Cmp(httpmock.GetCallCountInfo()["PUT "+instanceV2Endpoint], 0)
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallInitFileCmd(assert, require *td.T) {
+	file := filepath.Join(assert.TempDir(), "reinstall.json")
+
+	out, err := cmd.Execute("cloud", "instance", "reinstall", "--init-file", file)
+
+	require.CmpNoError(err)
+	assert.Cmp(out, td.Contains("Parameter file written at "+file))
+	assert.Cmp(httpmock.GetTotalCallCount(), 0)
+
+	// Reinstall-safe example: no checksum, networks, volumes or name.
+	content, err := os.ReadFile(file)
+	require.CmpNoError(err)
+	assert.Cmp(json.RawMessage(content), td.JSON(`{
+		"targetSpec": {
+			"image": { "id": $image },
+			"flavor": { "id": $flavor },
+			"userData": $userData
+		}
+	}`,
+		td.Tag("image", td.NotEmpty()),
+		td.Tag("flavor", td.NotEmpty()),
+		td.Tag("userData", td.NotEmpty())))
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallInitFileExistsCmd(assert, require *td.T) {
+	file := writeReinstallParameters(assert, `{}`)
+
+	_, err := cmd.Execute("cloud", "instance", "reinstall", "--init-file", file)
+
+	require.CmpError(err)
+	assert.Cmp(err.Error(), td.Contains("already exists"))
+
+	cmd.PostExecute()
+
+	_, err = cmd.Execute("cloud", "instance", "reinstall", "--init-file", file, "--replace")
+
+	require.CmpNoError(err)
+	content, err := os.ReadFile(file)
+	require.CmpNoError(err)
+	assert.Cmp(json.RawMessage(content), td.JSONPointer("/targetSpec/image/id", td.NotEmpty()))
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallEditorCmd(assert, require *td.T) {
+	// The editor gets the editable body with --image applied.
+	assert.Setenv("EDITOR", "true")
+
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, instanceV2Response))
+	httpmock.RegisterMatcherResponder(http.MethodPut, instanceV2Endpoint,
+		tdhttpmock.JSONBody(expectedInstanceReinstallPutBody("image-ubuntu-24", "flavor-d2-2", "")),
+		httpmock.NewStringResponder(202, `{"id": "fakeInstanceID", "resourceStatus": "UPDATING"}`))
+
+	_, err := cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--editor", "--image", "image-ubuntu-24", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallEditorChangesImageCmd(assert, require *td.T) {
+	assert.Setenv("EDITOR", "sed -i s/image-debian-12/image-ubuntu-24/")
+
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, instanceV2Response))
+	httpmock.RegisterMatcherResponder(http.MethodPut, instanceV2Endpoint,
+		tdhttpmock.JSONBody(expectedInstanceReinstallPutBody("image-ubuntu-24", "flavor-d2-2", "")),
+		httpmock.NewStringResponder(202, `{"id": "fakeInstanceID", "resourceStatus": "UPDATING"}`))
+
+	_, err := cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--editor", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+}
+
+func (ms *MockSuite) TestCloudInstanceReinstallEditorSameImageCmd(assert, require *td.T) {
+	// The guard also runs on the edited body.
+	assert.Setenv("EDITOR", "true")
+
+	httpmock.RegisterResponder(http.MethodGet, instanceV2Endpoint,
+		httpmock.NewStringResponder(200, instanceV2Response))
+
+	_, err := cmd.Execute("cloud", "instance", "reinstall", "fakeInstanceID", "--editor", "--cloud-project", "fakeProjectID")
+
+	require.CmpError(err)
+	assert.Cmp(err.Error(), td.Contains("already runs image image-debian-12"))
+	assert.Cmp(httpmock.GetCallCountInfo()["PUT "+instanceV2Endpoint], 0)
 }
