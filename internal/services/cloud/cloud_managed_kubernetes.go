@@ -198,8 +198,11 @@ type (
 	}
 
 	// ManagedKubernetesAuthorizedIps lists the rules allowed to reach the API server.
+	//
+	// An empty list means no restriction. omitzero, not omitempty: a nil list is left out,
+	// while an empty one is sent to clear the allowlist.
 	ManagedKubernetesAuthorizedIps struct {
-		Rules []ManagedKubernetesAuthorizedIpRule `json:"rules,omitempty"`
+		Rules []ManagedKubernetesAuthorizedIpRule `json:"rules,omitzero"`
 	}
 
 	// ManagedKubernetesAuthorizedIpRule allows a CIDR to reach the API server.

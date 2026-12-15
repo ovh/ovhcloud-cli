@@ -51,7 +51,7 @@ ovhcloud cloud managed-kubernetes create [flags]
 ```
       --api-server-admission-plugins-disabled strings         Admission plugins to disable on API server (AlwaysPullImages, NodeRestriction)
       --api-server-admission-plugins-enabled strings          Admission plugins to enable on API server (AlwaysPullImages, NodeRestriction)
-      --api-server-authorized-ips strings                     CIDR blocks allowed to reach the API server, '0.0.0.0/0' to allow all (replaces the current allowlist when editing)
+      --api-server-authorized-ips strings                     CIDR blocks allowed to reach the API server, an empty value ("") to remove every restriction (replaces the current allowlist when editing)
       --auto-upgrade-patch-enabled                            Automatically upgrade the cluster to the latest patch version (default true)
       --cilium-cluster-id uint8                               Cilium cluster ID
       --cilium-cluster-mesh-apiserver-node-port uint16        ClusterMesh API server node port

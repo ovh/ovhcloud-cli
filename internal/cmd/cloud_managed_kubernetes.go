@@ -460,7 +460,7 @@ func setManagedKubernetesMutableFlags(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&autoUpgradePatchEnabled, "auto-upgrade-patch-enabled", true, "Automatically upgrade the cluster to the latest patch version")
 
 	// API server
-	cmd.Flags().StringSliceVar(&apiServerAuthorizedIPs, "api-server-authorized-ips", nil, "CIDR blocks allowed to reach the API server, '0.0.0.0/0' to allow all (replaces the current allowlist when editing)")
+	cmd.Flags().StringSliceVar(&apiServerAuthorizedIPs, "api-server-authorized-ips", nil, "CIDR blocks allowed to reach the API server, an empty value (\"\") to remove every restriction (replaces the current allowlist when editing)")
 	cmd.Flags().StringSliceVar(&admissionPluginsEnabled, "api-server-admission-plugins-enabled", nil, "Admission plugins to enable on API server (AlwaysPullImages, NodeRestriction)")
 	cmd.Flags().StringSliceVar(&admissionPluginsDisabled, "api-server-admission-plugins-disabled", nil, "Admission plugins to disable on API server (AlwaysPullImages, NodeRestriction)")
 
@@ -537,6 +537,10 @@ func managedKubernetesPreRunE(cmd *cobra.Command, _ []string) error {
 	spec.Cni.Cilium.Hubble.UI.Enabled = flagValueIfSet(cmd, "cilium-hubble-ui-enabled", &hubbleUIEnabled)
 
 	var rules []cloud.ManagedKubernetesAuthorizedIpRule
+	if cmd.Flags().Changed("api-server-authorized-ips") {
+		// An empty flag value sends an empty list, which removes every restriction.
+		rules = []cloud.ManagedKubernetesAuthorizedIpRule{}
+	}
 	for _, cidr := range apiServerAuthorizedIPs {
 		rules = append(rules, cloud.ManagedKubernetesAuthorizedIpRule{Cidr: cidr})
 	}
