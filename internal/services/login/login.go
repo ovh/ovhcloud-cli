@@ -5,6 +5,7 @@
 package login
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -63,11 +64,10 @@ func Login(_ *cobra.Command, _ []string) {
 
 		flags.CliConfigPath = path
 
-		defer func() {
-			if err := os.Chmod(flags.CliConfigPath, 0600); err != nil {
-				display.OutputError(&flags.OutputFormatConfig, "failed to set permissions on config file: %s", err)
-			}
-		}()
+		defer restrictConfigFilePermissions()
+	} else if _, err := os.Stat(flags.CliConfigPath); errors.Is(err, os.ErrNotExist) {
+		// The file set in OVH_CONFIG_FILE does not exist yet
+		defer restrictConfigFilePermissions()
 	}
 
 	// Determine the endpoint value
@@ -119,6 +119,14 @@ func Login(_ *cobra.Command, _ []string) {
 			display.OutputError(&flags.OutputFormatConfig, "failed to write configuration %q: %s", k, err)
 			return
 		}
+	}
+}
+
+// restrictConfigFilePermissions makes a configuration file created by the
+// login readable by its owner only.
+func restrictConfigFilePermissions() {
+	if err := os.Chmod(flags.CliConfigPath, 0600); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to set permissions on config file: %s", err)
 	}
 }
 
