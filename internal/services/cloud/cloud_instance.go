@@ -5,12 +5,13 @@
 package cloud
 
 import (
-	"bufio"
+	"bytes"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/url"
 	"os"
@@ -99,6 +100,16 @@ var (
 
 	//go:embed parameter-samples/instance-create.json
 	CloudInstanceCreationExample string
+
+	// CloudInstanceReinstallExample is written by reinstall --init-file (no checksum, networks or volumes).
+	//go:embed parameter-samples/instance-reinstall.json
+	CloudInstanceReinstallExample string
+
+	// InstanceReinstallInitFile is the path given to reinstall --init-file.
+	InstanceReinstallInitFile string
+
+	// InstanceReinstallReplaceInitFile lets --init-file overwrite an existing file (--replace).
+	InstanceReinstallReplaceInitFile bool
 
 	// InstanceRebootType defines the type of reboot to perform on an instance.
 	// It is set with a CLI flag.
@@ -528,189 +539,208 @@ func GetInstanceFlavorAndImageInteractiveSelector(cmd *cobra.Command, args []str
 	return map[string]any{"targetSpec": params}, nil
 }
 
+// ReinstallInstance rebuilds the instance with an API v2 update of its targetSpec.
 func ReinstallInstance(cmd *cobra.Command, args []string) {
+	if InstanceReinstallInitFile != "" {
+		if err := writeReinstallExample(InstanceReinstallInitFile, InstanceReinstallReplaceInitFile); err != nil {
+			display.OutputError(&flags.OutputFormatConfig, "%s", err)
+			return
+		}
+		display.OutputInfo(&flags.OutputFormatConfig, nil, "⚡️ Parameter file written at %s", InstanceReinstallInitFile)
+		return
+	}
+
 	// No instance ID given, print usage and exit
 	if len(args) == 0 {
 		cmd.Help()
 		display.OutputError(&flags.OutputFormatConfig, "reinstall command requires an instance ID as the first argument.\nUsage:\n%s", cmd.UsageString())
 		return
 	}
+	instanceID := args[0]
 
-	// Get cloud project ID
 	projectID, err := getConfiguredCloudProject()
 	if err != nil {
 		display.OutputError(&flags.OutputFormatConfig, "%s", err)
 		return
 	}
 
-	// Create object from parameters given on command line
-	jsonCliParameters, err := json.Marshal(struct {
-		ImageID string `json:"imageId,omitempty"`
-	}{
-		ImageID: InstanceImageID,
-	})
-	if err != nil {
-		display.OutputError(&flags.OutputFormatConfig, "failed to prepare arguments from command line: %s", err)
-		return
-	}
-	var cliParameters map[string]any
-	if err := json.Unmarshal(jsonCliParameters, &cliParameters); err != nil {
-		display.OutputError(&flags.OutputFormatConfig, "failed to parse arguments from command line: %s", err)
-		return
-	}
+	imageID := InstanceImageID
+	if InstanceImageViaInteractiveSelector {
+		log.Print("Flag --image-selector used, the selected image overrides --image")
 
-	parameters := make(map[string]any)
-
-	if utils.IsInputFromPipe() { // Install data given through a pipe
-		var stdin []byte
-		scanner := bufio.NewScanner(os.Stdin)
-		for scanner.Scan() {
-			stdin = append(stdin, scanner.Bytes()...)
-		}
-		if err := scanner.Err(); err != nil {
+		region, err := getInstanceRegionV2(projectID, instanceID)
+		if err != nil {
 			display.OutputError(&flags.OutputFormatConfig, "%s", err)
 			return
 		}
 
-		if err := json.Unmarshal(stdin, &parameters); err != nil {
-			display.OutputError(&flags.OutputFormatConfig, "failed to parse given installation data: %s", err)
-			return
-		}
-	} else if InstanceImageViaInteractiveSelector { // Install data given through an interactive image selector
-		log.Print("Flag --image-selector used, all other flags will be ignored")
-
-		// Fetch instance details to get its region
-		endpoint := fmt.Sprintf("/v1/cloud/project/%s/instance/%s", projectID, url.PathEscape(args[0]))
-		var instance map[string]any
-		if err := httpLib.Client.Get(endpoint, &instance); err != nil {
-			display.OutputError(&flags.OutputFormatConfig, "failed to fetch instance details: %s", err)
-			return
-		}
-		region := instance["region"].(string)
-
-		// Run interactive image selector
 		selectedImage, selectedID, err := runImageSelector(projectID, region)
 		if err != nil {
 			display.OutputError(&flags.OutputFormatConfig, "failed to select an image: %s", err)
 			return
 		}
-
 		if selectedImage == "" {
 			display.OutputWarning(&flags.OutputFormatConfig, "No image selected, exiting…")
 			return
 		}
 
-		parameters = map[string]any{
-			"imageId": selectedID,
-		}
-
 		log.Printf("Selected image %s with ID: %s", selectedImage, selectedID)
-	} else if flags.ParametersViaEditor { // Install data given through an editor
-		log.Print("Flag --editor used, all other flags will override the example values")
-
-		examples, err := openapi.GetOperationRequestExamples(assets.CloudOpenapiSchema, "/cloud/project/{serviceName}/instance/{instanceId}/reinstall", "post", "", cliParameters)
-		if err != nil {
-			display.OutputError(&flags.OutputFormatConfig, "failed to fetch API call examples: %s", err)
-			return
-		}
-
-		_, choice, err := display.RunGenericChoicePicker("Please select an installation example", examples, 0)
-		if err != nil {
-			display.OutputError(&flags.OutputFormatConfig, "%s", err)
-			return
-		}
-
-		if choice == "" {
-			display.OutputWarning(&flags.OutputFormatConfig, "No installation example selected, exiting…")
-			return
-		}
-
-		newValue, err := editor.EditValueWithEditor([]byte(choice))
-		if err != nil {
-			display.OutputError(&flags.OutputFormatConfig, "failed to edit installation parameters using editor: %s", err)
-			return
-		}
-
-		if err := json.Unmarshal(newValue, &parameters); err != nil {
-			display.OutputError(&flags.OutputFormatConfig, "failed to parse given installation parameters: %s", err)
-			return
-		}
-	} else if flags.ParametersFile != "" { // Install data given in a file
-		log.Print("Flag --from-file used, all other flags will override the file values")
-
-		fd, err := os.Open(flags.ParametersFile)
-		if err != nil {
-			display.OutputError(&flags.OutputFormatConfig, "failed to open given file: %s", err)
-			return
-		}
-		defer fd.Close()
-
-		if err := json.NewDecoder(fd).Decode(&parameters); err != nil {
-			display.OutputError(&flags.OutputFormatConfig, "failed to parse given installation file: %s", err)
-			return
-		}
+		imageID = selectedID
 	}
 
-	// Only merge CLI parameters with other ones if not in --editor mode.
-	// In this case, the CLI parameters have already been merged with the
-	// request examples coming from API schemas.
-	if !flags.ParametersViaEditor {
-		if err := utils.MergeMaps(parameters, cliParameters); err != nil {
-			display.OutputError(&flags.OutputFormatConfig, "failed to merge replace values into example: %s", err)
-			return
-		}
-	}
-
-	// Check if at least an image ID was provided as it is mandatory
-	if imageID, ok := parameters["imageId"]; !ok || imageID == "" {
-		display.OutputError(&flags.OutputFormatConfig, "image ID parameter is mandatory to trigger a reinstallation")
+	input, err := readReinstallInput()
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "%s", err)
 		return
 	}
 
-	var task map[string]any
-	endpoint := fmt.Sprintf("/v1/cloud/project/%s/instance/%s/reinstall", projectID, url.PathEscape(args[0]))
-	if err := httpLib.Client.Post(endpoint, parameters, &task); err != nil {
-		display.OutputError(&flags.OutputFormatConfig, "error reinstalling instance %q: %s", args[0], err)
+	ready, err := reinstallInstanceV2(projectID, instanceID, input, imageID)
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "error reinstalling instance %q: %s", instanceID, err)
 		return
 	}
 
-	log.Println("⚡️ Reinstallation started…")
-
-	if !flags.WaitForTask {
-		display.OutputInfo(&flags.OutputFormatConfig, nil, "⚡️ Reinstallation started…")
-		return
-	}
-
-	if err := waitForInstanceStatus(projectID, args[0], "ACTIVE"); err != nil {
-		display.OutputError(&flags.OutputFormatConfig, "failed to wait for instance to be reinstalled: %s", err)
-		return
-	}
-
-	display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Reinstallation done")
+	outputInstanceResult(ready, "⚡️ Instance %s reinstallation started…", "✅ Instance %s reinstalled", instanceID)
 }
 
-func waitForInstanceStatus(cloudProject, instanceID, targetStatus string) error {
-	endpoint := fmt.Sprintf("/v1/cloud/project/%s/instance/%s", cloudProject, url.PathEscape(instanceID))
-
-	for range 100 {
-		var instance map[string]any
-
-		if err := httpLib.Client.Get(endpoint, &instance); err != nil {
-			return fmt.Errorf("failed to fetch instance: %w", err)
+// writeReinstallExample writes CloudInstanceReinstallExample to path, overwritten only if replace is set.
+func writeReinstallExample(path string, replace bool) error {
+	if !replace {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("file %q already exists", path)
 		}
+	}
+	if err := os.WriteFile(path, []byte(CloudInstanceReinstallExample), 0o600); err != nil {
+		return fmt.Errorf("failed to write parameter file: %w", err)
+	}
+	return nil
+}
 
-		switch instance["status"] {
-		case targetStatus:
-			return nil
-		case "ERROR":
-			return fmt.Errorf("invalid state for instance: %s", instance["status"])
-		default:
-			log.Printf("Still waiting for instance to be in state 'ACTIVE' (status=%s)…", instance["status"])
-			time.Sleep(30 * time.Second)
+// readReinstallInput returns the body given with --from-file, else on stdin, nil if none (an empty pipe is none).
+func readReinstallInput() (map[string]any, error) {
+	var (
+		data   []byte
+		source string
+		err    error
+	)
+
+	switch {
+	case flags.ParametersFile != "":
+		log.Print("Flag --from-file used, --image overrides the file values")
+		source = "file"
+		if data, err = os.ReadFile(flags.ParametersFile); err != nil {
+			return nil, fmt.Errorf("failed to open given file: %w", err)
+		}
+	case utils.IsInputFromPipe():
+		source = "data"
+		if data, err = io.ReadAll(os.Stdin); err != nil {
+			return nil, fmt.Errorf("failed to read given data: %w", err)
+		}
+		if len(bytes.TrimSpace(data)) == 0 {
+			return nil, nil
+		}
+	default:
+		return nil, nil
+	}
+
+	var input map[string]any
+	if err := json.Unmarshal(data, &input); err != nil {
+		return nil, fmt.Errorf("failed to parse given %s: %w", source, err)
+	}
+
+	return input, nil
+}
+
+// reinstallInstanceV2 merges input and imageID over the instance, runs --editor, checks and PUTs the body.
+func reinstallInstanceV2(projectID, instanceID string, input map[string]any, imageID string) (map[string]any, error) {
+	endpoint := fmt.Sprintf("%s/%s", instanceV2Endpoint(projectID), url.PathEscape(instanceID))
+
+	var instance map[string]any
+	if err := httpLib.Client.Get(endpoint, &instance); err != nil {
+		return nil, fmt.Errorf("error fetching instance %q: %w", instanceID, err)
+	}
+	currentImageID := instanceImageID(instance)
+
+	// The PUT is declarative: lists given as input replace the current ones.
+	if err := utils.MergeMaps(instance, input, utils.ReplaceSlices); err != nil {
+		return nil, fmt.Errorf("failed to merge given parameters: %w", err)
+	}
+
+	targetSpec, ok := instance["targetSpec"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("instance %q has no targetSpec", instanceID)
+	}
+	if imageID != "" {
+		targetSpec["image"] = map[string]any{"id": imageID}
+	}
+
+	body, err := openapi.FilterEditableFields(
+		assets.CloudV2OpenapiSchema,
+		"/publicCloud/project/{projectId}/compute/instance/{instanceId}",
+		"put",
+		instance,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to extract writable properties: %w", err)
+	}
+
+	if flags.ParametersViaEditor {
+		log.Print("Flag --editor used, --image is already applied to the edited body")
+
+		editable, err := json.MarshalIndent(body, "", "  ")
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal writable body: %w", err)
+		}
+		edited, err := editor.EditValueWithEditor(editable)
+		if err != nil {
+			return nil, fmt.Errorf("failed to edit parameters using editor: %w", err)
+		}
+		body = nil
+		if err := json.Unmarshal(edited, &body); err != nil {
+			return nil, fmt.Errorf("failed to parse edited parameters: %w", err)
 		}
 	}
 
-	return fmt.Errorf("timeout waiting for instance %s to be in state 'ACTIVE'", instanceID)
+	if err := checkReinstallChanges(instanceID, currentImageID, body); err != nil {
+		return nil, err
+	}
+
+	if err := httpLib.Client.Put(endpoint, body, nil); err != nil {
+		return nil, fmt.Errorf("error updating instance %q: %w", instanceID, err)
+	}
+
+	return waitForInstanceIfRequested(endpoint)
+}
+
+// instanceImageID returns the current image of the instance, empty when it boots from a volume.
+func instanceImageID(instance map[string]any) string {
+	for _, key := range []string{"currentState", "targetSpec"} {
+		spec, _ := instance[key].(map[string]any)
+		image, _ := spec["image"].(map[string]any)
+		if id, _ := image["id"].(string); id != "" {
+			return id
+		}
+	}
+	return ""
+}
+
+// checkReinstallChanges fails when API v2 would not rebuild: same image and no userData.
+func checkReinstallChanges(instanceID, currentImageID string, body map[string]any) error {
+	targetSpec, _ := body["targetSpec"].(map[string]any)
+	if userData, ok := targetSpec["userData"]; ok && userData != nil {
+		return nil
+	}
+
+	image, _ := targetSpec["image"].(map[string]any)
+	imageID, _ := image["id"].(string)
+	switch {
+	case imageID == "":
+		return fmt.Errorf("no image to reinstall instance %s with: give one with --image, --image-selector or targetSpec.image.id", instanceID)
+	case imageID == currentImageID:
+		return fmt.Errorf("instance %s already runs image %s: API v2 reinstalls only when the image or userData changes", instanceID, imageID)
+	}
+
+	return nil
 }
 
 func ActivateMonthlyBilling(_ *cobra.Command, args []string) {
