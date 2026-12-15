@@ -92,7 +92,35 @@ func (ms *MockSuite) TestManagedKubernetesGetCmd(assert, require *td.T) {
 	assert.Cmp(out, td.All(
 		td.Contains("test-kube"),
 		td.Contains("**Deployed version**:   1.34.1-2"),
+		td.Contains("API server authorized IPs"),
 		td.Contains("203.0.113.0/24"),
+	))
+}
+
+// TestManagedKubernetesGetCmdWithoutAuthorizedIPs tests that an empty allowlist, how the API reports
+// an unrestricted API server, hides the authorized IPs section.
+func (ms *MockSuite) TestManagedKubernetesGetCmdWithoutAuthorizedIPs(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesV2Endpoint+"/kube-12345",
+		httpmock.NewStringResponder(200, `{
+			"id": "kube-12345",
+			"checksum": "abc123",
+			"resourceStatus": "READY",
+			"currentState": {
+				"name": "test-kube",
+				"apiServer": {"access": {"authorizedIps": {"rules": []}}}
+			},
+			"targetSpec": {
+				"name": "test-kube",
+				"apiServer": {"access": {"authorizedIps": {"rules": []}}}
+			}
+		}`).Once())
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "get", "kube-12345", "--cloud-project", "fakeProjectID")
+
+	require.CmpNoError(err)
+	assert.Cmp(out, td.All(
+		td.Contains("test-kube"),
+		td.Not(td.Contains("API server authorized IPs")),
 	))
 }
 
@@ -720,6 +748,58 @@ func (ms *MockSuite) TestManagedKubernetesEditCmdReplacesLists(assert, require *
 	out, err := cmd.Execute("cloud", "managed-kubernetes", "edit", "kube-12345",
 		"--cloud-project", "fakeProjectID",
 		"--oidc-signing-algs", "ES256")
+
+	require.CmpNoError(err)
+	assert.Contains(out, "updated successfully")
+}
+
+// TestManagedKubernetesEditCmdClearsAuthorizedIPs tests that an empty --api-server-authorized-ips
+// sends an empty allowlist, which removes every restriction.
+func (ms *MockSuite) TestManagedKubernetesEditCmdClearsAuthorizedIPs(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesV2Endpoint+"/kube-12345",
+		httpmock.NewStringResponder(200, `{
+			"id": "kube-12345",
+			"checksum": "abc123",
+			"targetSpec": {
+				"name": "test-kube",
+				"apiServer": {"access": {"authorizedIps": {"rules": [{"cidr": "10.0.0.0/8"}]}}}
+			}
+		}`).Once())
+
+	httpmock.RegisterMatcherResponder(http.MethodPut, managedKubernetesV2Endpoint+"/kube-12345",
+		tdhttpmock.JSONBody(td.JSONPointer("/targetSpec/apiServer/access/authorizedIps/rules", []any{})),
+		httpmock.NewStringResponder(200, ``).Once())
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "edit", "kube-12345",
+		"--cloud-project", "fakeProjectID",
+		"--api-server-authorized-ips", "")
+
+	require.CmpNoError(err)
+	assert.Contains(out, "updated successfully")
+}
+
+// TestManagedKubernetesEditCmdKeepsAuthorizedIPs tests that an edit without
+// --api-server-authorized-ips sends the current allowlist back unchanged.
+func (ms *MockSuite) TestManagedKubernetesEditCmdKeepsAuthorizedIPs(assert, require *td.T) {
+	httpmock.RegisterResponder(http.MethodGet, managedKubernetesV2Endpoint+"/kube-12345",
+		httpmock.NewStringResponder(200, `{
+			"id": "kube-12345",
+			"checksum": "abc123",
+			"targetSpec": {
+				"name": "old-name",
+				"apiServer": {"access": {"authorizedIps": {"rules": [{"cidr": "10.0.0.0/8"}]}}}
+			}
+		}`).Once())
+
+	httpmock.RegisterMatcherResponder(http.MethodPut, managedKubernetesV2Endpoint+"/kube-12345",
+		tdhttpmock.JSONBody(td.JSONPointer("/targetSpec/apiServer/access/authorizedIps/rules", []any{
+			map[string]any{"cidr": "10.0.0.0/8"},
+		})),
+		httpmock.NewStringResponder(200, ``).Once())
+
+	out, err := cmd.Execute("cloud", "managed-kubernetes", "edit", "kube-12345",
+		"--cloud-project", "fakeProjectID",
+		"--name", "new-name")
 
 	require.CmpNoError(err)
 	assert.Contains(out, "updated successfully")
