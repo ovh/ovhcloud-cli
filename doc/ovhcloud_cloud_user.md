@@ -35,5 +35,6 @@ Manage users in the given cloud project
 * [ovhcloud cloud user delete](ovhcloud_cloud_user_delete.md)	 - Delete the given user
 * [ovhcloud cloud user get](ovhcloud_cloud_user_get.md)	 - Get information about a user
 * [ovhcloud cloud user list](ovhcloud_cloud_user_list.md)	 - List users
+* [ovhcloud cloud user role](ovhcloud_cloud_user_role.md)	 - Manage the roles of users
 * [ovhcloud cloud user s3-policy](ovhcloud_cloud_user_s3-policy.md)	 - Manage policies for users on S3™* compatible storage containers (* S3 is a trademark filed by Amazon Technologies,Inc. OVHcloud's service is not sponsored by, endorsed by, or otherwise affiliated with Amazon Technologies,Inc.)
 
