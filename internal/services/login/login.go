@@ -20,6 +20,11 @@ import (
 var LoginProfileFlag string
 
 func Login(_ *cobra.Command, _ []string) {
+	if LoginOAuth2Flag {
+		loginOAuth2()
+		return
+	}
+
 	selectedRegion := display.RunLoginPicker("Which OVHcloud API do you want to login to ?", []string{"EU", "CA", "US", "Custom endpoint"})
 
 	if selectedRegion == "" {
@@ -44,30 +49,11 @@ func Login(_ *cobra.Command, _ []string) {
 
 	// If no configuration file could be loaded, choose the location to write a new one
 	if flags.CliConfigPath == "" {
-		choices := make(map[string]string, len(config.ConfigPaths))
-		expandedPaths := config.ExpandConfigPaths()
-		for idx, cfg := range config.ConfigPaths {
-			choices[cfg] = expandedPaths[idx]
-		}
-
-		_, path, err := display.RunGenericChoicePicker("Please choose a location to store your configuration", choices, 0)
-		if err != nil {
-			display.OutputError(&flags.OutputFormatConfig, "failed to select a config path: %s", err)
+		if !selectConfigPath() {
 			return
 		}
 
-		if path == "" {
-			display.OutputWarning(&flags.OutputFormatConfig, "no config path selected, configuration not saved")
-			return
-		}
-
-		flags.CliConfigPath = path
-
-		defer func() {
-			if err := os.Chmod(flags.CliConfigPath, 0600); err != nil {
-				display.OutputError(&flags.OutputFormatConfig, "failed to set permissions on config file: %s", err)
-			}
-		}()
+		defer restrictConfigFilePermissions()
 	}
 
 	// Determine the endpoint value
@@ -119,6 +105,43 @@ func Login(_ *cobra.Command, _ []string) {
 			display.OutputError(&flags.OutputFormatConfig, "failed to write configuration %q: %s", k, err)
 			return
 		}
+	}
+}
+
+// selectConfigPath asks the user where to store the configuration when no
+// configuration file could be loaded. It returns false if no location is chosen.
+func selectConfigPath() bool {
+	if flags.CliConfigPath != "" {
+		return true
+	}
+
+	choices := make(map[string]string, len(config.ConfigPaths))
+	expandedPaths := config.ExpandConfigPaths()
+	for idx, cfg := range config.ConfigPaths {
+		choices[cfg] = expandedPaths[idx]
+	}
+
+	_, path, err := display.RunGenericChoicePicker("Please choose a location to store your configuration", choices, 0)
+	if err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to select a config path: %s", err)
+		return false
+	}
+
+	if path == "" {
+		display.OutputWarning(&flags.OutputFormatConfig, "no config path selected, configuration not saved")
+		return false
+	}
+
+	flags.CliConfigPath = path
+
+	return true
+}
+
+// restrictConfigFilePermissions makes a configuration file created by the
+// login readable by its owner only.
+func restrictConfigFilePermissions() {
+	if err := os.Chmod(flags.CliConfigPath, 0600); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to set permissions on config file: %s", err)
 	}
 }
 
