@@ -19401,7 +19401,7 @@
       },
       "publicCloud.loadbalancer.LoadbalancerNetworkRef": {
         "type": "object",
-        "description": "Load balancer VIP network reference (desired). User-controlled declaration of the load balancer frontend network: the private network and subnet the virtual IP (VIP) port is created in, and therefore the network the listeners are reachable from. subnetId is mandatory. id is optional: when omitted, the network of the subnet is used, and when given, the subnet must belong to it. The optional IP refines how the VIP is addressed: * omitted. The fixed VIP address is assigned by IPAM inside the subnet. * an address inside the subnet CIDR. Pins the fixed VIP address to that value. * an address outside the subnet CIDR. Designates an EXISTING floating IP to associate with the VIP port. No address is ever allocated on your behalf. The VIP network is set at creation and is IMMUTABLE afterward: it is not part of the update target spec, and neither the network, the subnet, nor the IP can be changed on a load balancer that already exists.",
+        "description": "Load balancer VIP network reference (desired). User-controlled declaration of the load balancer frontend network: the private network and subnet the virtual IP (VIP) port is created in, and therefore the network the listeners are reachable from. subnetId is mandatory. id is optional: when omitted, the network of the subnet is used, and when given, the subnet must belong to it. The optional IP refines how the VIP is addressed: * omitted. The fixed VIP address is assigned by IPAM inside the subnet. * an address inside the subnet CIDR. Pins the fixed VIP address to that value. * an address outside the subnet CIDR. Designates an EXISTING floating IP to associate with the VIP port. No address is ever allocated on your behalf. The network, the subnet and the fixed VIP address are set at creation and cannot change afterward. On update, ip only attaches, replaces or detaches the floating IP of the VIP port.",
         "properties": {
           "id": {
             "type": "string",
@@ -19415,7 +19415,7 @@
                 "$ref": "#/components/schemas/ip"
               }
             ],
-            "description": "Address of the virtual IP, whose meaning depends on where it falls relative to the subnet CIDR. Inside the subnet CIDR: pins the fixed VIP address instead of letting IPAM assign it. The address must lie in the subnet allocation pool, must not be the subnet gateway address, and must not already be held by another port. Outside the subnet CIDR: designates an EXISTING floating IP of the project to associate with the VIP port. The floating IP is never created for you, must not already be associated with another port, and the subnet must be attached to a router with an external gateway. A public address requires the optional loadbalancer/usePublicIP IAM action. When omitted, the fixed VIP address is assigned by IPAM. Immutable after creation.",
+            "description": "Address of the virtual IP, whose meaning depends on where it falls relative to the subnet CIDR. Inside the subnet CIDR: pins the fixed VIP address instead of letting IPAM assign it. The address must lie in the subnet allocation pool, must not be the subnet gateway address, and must not already be held by another port. Outside the subnet CIDR: designates an EXISTING floating IP of the project to associate with the VIP port. The floating IP is never created for you, must not already be associated with another port, and the subnet must be attached to a router with an external gateway. A public address requires the optional loadbalancer/usePublicIP IAM action. When omitted, the fixed VIP address is assigned by IPAM. On update, the fixed VIP address cannot change: an EXISTING floating IP address associates that floating IP with the VIP port, replacing the current one if any, and an omitted or null ip, or the current fixed VIP address, dissociates the floating IP.",
             "nullable": true
           },
           "subnetId": {
@@ -19473,6 +19473,15 @@
           "name": {
             "type": "string",
             "description": "Load balancer name"
+          },
+          "network": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/publicCloud.loadbalancer.LoadbalancerNetworkRef"
+              }
+            ],
+            "description": "Frontend network of the load balancer. On update it only controls the floating IP associated with the VIP port; the private VIP address is never changed. When omitted, the network and any associated floating IP are kept. id and subnetId cannot change: subnetId is required and must equal the current subnet, and id may be omitted or must equal the current network. ip is read as follows: * an EXISTING floating IP of the project (address outside the subnet CIDR). Associates it with the VIP port, replacing the floating IP already associated if any. A public address requires the optional loadbalancer/usePublicIP IAM action. * omitted or null, or the current private VIP address. Dissociates the floating IP from the VIP port if one is associated. * any other address inside the subnet CIDR. Rejected: the private VIP address cannot be changed.",
+            "nullable": true
           }
         },
         "required": [

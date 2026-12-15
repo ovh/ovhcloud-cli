@@ -41,7 +41,11 @@ func initCloudLoadbalancerCommand(cloudCmd *cobra.Command) {
 	editLoadbalancerCmd.Flags().StringVar(&cloud.CloudLoadbalancerUpdateSpec.TargetSpec.Name, "name", "", "Name of the loadbalancer")
 	editLoadbalancerCmd.Flags().StringVar(&cloud.CloudLoadbalancerUpdateSpec.TargetSpec.Description, "description", "", "Description of the loadbalancer")
 	editLoadbalancerCmd.Flags().StringVar(&cloud.CloudLoadbalancerUpdateSpec.Size, "size", "", "Size of the loadbalancer (SMALL, MEDIUM, LARGE, XL). A different size resizes the loadbalancer in place and can briefly interrupt traffic")
+	editLoadbalancerCmd.Flags().StringVar(&cloud.CloudLoadbalancerUpdateSpec.TargetSpec.Network.Ip, "network-ip", "", "Existing floating IP to attach to the loadbalancer VIP, replacing the one attached if any")
+	editLoadbalancerCmd.Flags().BoolVar(&cloud.CloudLoadbalancerUpdateSpec.DetachFloatingIP, "detach-floating-ip", false, "Detach the floating IP from the loadbalancer VIP")
 	addInteractiveEditorFlag(editLoadbalancerCmd)
+	markFlagsMutuallyExclusive(editLoadbalancerCmd, "network-ip", "detach-floating-ip")
+	markFlagsMutuallyExclusive(editLoadbalancerCmd, "detach-floating-ip", "editor")
 	loadbalancerCmd.AddCommand(editLoadbalancerCmd)
 
 	// Loadbalancer create

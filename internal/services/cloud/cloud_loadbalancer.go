@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/ovh/ovhcloud-cli/internal/assets"
 	"github.com/ovh/ovhcloud-cli/internal/display"
+	"github.com/ovh/ovhcloud-cli/internal/editor"
 	"github.com/ovh/ovhcloud-cli/internal/flags"
 	httpLib "github.com/ovh/ovhcloud-cli/internal/http"
 	"github.com/ovh/ovhcloud-cli/internal/openapi"
@@ -41,13 +43,17 @@ var (
 	LoadbalancerCreateFloatingIpExample string
 
 	CloudLoadbalancerUpdateSpec struct {
-		Size       string `json:"-"`
-		TargetSpec struct {
+		Size             string `json:"-"`
+		DetachFloatingIP bool   `json:"-"`
+		TargetSpec       struct {
 			Description string `json:"description,omitempty"`
 			Flavor      struct {
 				Name string `json:"name,omitempty"`
 			} `json:"flavor,omitzero"`
-			Name string `json:"name,omitempty"`
+			Name    string `json:"name,omitempty"`
+			Network struct {
+				Ip string `json:"ip,omitempty"`
+			} `json:"network,omitzero"`
 		} `json:"targetSpec"`
 	}
 
@@ -393,19 +399,114 @@ func EditCloudLoadbalancer(cmd *cobra.Command, args []string) {
 		return
 	}
 
+	if cmd.Flags().Changed("network-ip") && CloudLoadbalancerUpdateSpec.TargetSpec.Network.Ip == "" {
+		display.OutputError(&flags.OutputFormatConfig, "--network-ip cannot be empty, use --detach-floating-ip to detach the floating IP")
+		return
+	}
+
+	if cmd.Flags().NFlag() == 0 {
+		display.OutputInfo(&flags.OutputFormatConfig, nil, "🟠 No parameters given, nothing to edit")
+		return
+	}
+
 	// API v2 references flavors by their upper case name
 	CloudLoadbalancerUpdateSpec.TargetSpec.Flavor.Name = strings.ToUpper(CloudLoadbalancerUpdateSpec.Size)
 
-	if err := common.EditResource(
-		cmd,
-		"/publicCloud/project/{projectId}/loadbalancer/{loadbalancerId}",
-		fmt.Sprintf("/v2/publicCloud/project/%s/loadbalancer/%s", projectID, url.PathEscape(args[0])),
-		CloudLoadbalancerUpdateSpec,
-		assets.CloudV2OpenapiSchema,
-	); err != nil {
+	endpoint := fmt.Sprintf("/v2/publicCloud/project/%s/loadbalancer/%s", projectID, url.PathEscape(args[0]))
+	if err := editLoadbalancer(cmd, args[0], endpoint); err != nil {
 		display.OutputError(&flags.OutputFormatConfig, "%s", err)
 		return
 	}
+
+	display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Resource updated successfully")
+}
+
+// editLoadbalancer merges the flags into the current targetSpec, as common.EditResource
+// does, but sends the network only when the floating IP is meant to change: the stored
+// network sent back as is detaches a floating IP associated outside of the targetSpec.
+func editLoadbalancer(cmd *cobra.Command, loadbalancerID, endpoint string) error {
+	jsonParameters, err := json.Marshal(CloudLoadbalancerUpdateSpec)
+	if err != nil {
+		return fmt.Errorf("failed to prepare arguments from command line: %w", err)
+	}
+	var parameters map[string]any
+	if err := json.Unmarshal(jsonParameters, &parameters); err != nil {
+		return fmt.Errorf("failed to parse arguments from command line: %w", err)
+	}
+
+	var loadbalancer map[string]any
+	if err := httpLib.Client.Get(endpoint, &loadbalancer); err != nil {
+		return fmt.Errorf("error fetching resource %s: %w", endpoint, err)
+	}
+	if err := utils.MergeMaps(loadbalancer, parameters); err != nil {
+		return fmt.Errorf("failed to merge CLI parameters into the loadbalancer: %w", err)
+	}
+
+	if targetSpec, ok := loadbalancer["targetSpec"].(map[string]any); ok {
+		switch {
+		case CloudLoadbalancerUpdateSpec.DetachFloatingIP:
+			network, _ := targetSpec["network"].(map[string]any)
+			if network == nil {
+				return fmt.Errorf("loadbalancer %s has no network in its targetSpec, there is no floating IP to detach", loadbalancerID)
+			}
+			// The API detaches on an omitted ip and rejects ""
+			delete(network, "ip")
+		case CloudLoadbalancerUpdateSpec.TargetSpec.Network.Ip == "" && !flags.ParametersViaEditor:
+			delete(targetSpec, "network")
+		}
+	}
+
+	body, err := openapi.FilterEditableFields(assets.CloudV2OpenapiSchema, "/publicCloud/project/{projectId}/loadbalancer/{loadbalancerId}", "put", loadbalancer)
+	if err != nil {
+		return fmt.Errorf("failed to extract writable properties: %w", err)
+	}
+
+	if !flags.ParametersViaEditor {
+		if err := httpLib.Client.Put(endpoint, body, nil); err != nil {
+			return fmt.Errorf("failed to update resource: %w", err)
+		}
+		return nil
+	}
+
+	presented, err := json.MarshalIndent(body, "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to marshal writable body: %w", err)
+	}
+	edited, err := editor.EditValueWithEditor(presented)
+	if err != nil {
+		return fmt.Errorf("failed to edit properties: %w", err)
+	}
+	if !cmd.Flags().Changed("network-ip") {
+		if edited, err = dropUnchangedNetwork(presented, edited); err != nil {
+			return err
+		}
+	}
+	if err := httpLib.Client.Put(endpoint, json.RawMessage(edited), nil); err != nil {
+		return fmt.Errorf("failed to update resource: %w", err)
+	}
+
+	return nil
+}
+
+// dropUnchangedNetwork removes targetSpec.network from the edited body when the user
+// left it as presented, so that saving a rename does not detach the floating IP.
+func dropUnchangedNetwork(presented, edited []byte) ([]byte, error) {
+	var before, after map[string]any
+	if err := json.Unmarshal(presented, &before); err != nil {
+		return nil, fmt.Errorf("failed to parse the presented body: %w", err)
+	}
+	if err := json.Unmarshal(edited, &after); err != nil {
+		return nil, fmt.Errorf("failed to parse the edited body: %w", err)
+	}
+
+	beforeSpec, _ := before["targetSpec"].(map[string]any)
+	afterSpec, _ := after["targetSpec"].(map[string]any)
+	if afterSpec == nil || !reflect.DeepEqual(beforeSpec["network"], afterSpec["network"]) {
+		return edited, nil
+	}
+
+	delete(afterSpec, "network")
+	return json.Marshal(after)
 }
 
 func CreateCloudLoadbalancer(cmd *cobra.Command, args []string) {
