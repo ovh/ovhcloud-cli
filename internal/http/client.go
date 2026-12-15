@@ -125,8 +125,19 @@ func InitClientWithProfile(cfg *ini.File, profileOverride string) {
 			var endpoint, appKey, appSecret, consumerKey string
 			endpoint, appKey, appSecret, consumerKey, err = config.GetProfileCredentials(cfg, profileName)
 			if err == nil {
-				rawClient, err = ovh.NewClient(endpoint, appKey, appSecret, consumerKey)
-				headers = config.GetProfileCustomHeaders(cfg, profileName)
+				var clientID, clientSecret, accessToken string
+				clientID, clientSecret, accessToken, err = config.GetProfileTokenCredentials(cfg, profileName)
+				if err == nil {
+					switch {
+					case accessToken != "":
+						rawClient, err = ovh.NewAccessTokenClient(endpoint, accessToken)
+					case clientID != "":
+						rawClient, err = ovh.NewOAuth2Client(endpoint, clientID, clientSecret)
+					default:
+						rawClient, err = ovh.NewClient(endpoint, appKey, appSecret, consumerKey)
+					}
+					headers = config.GetProfileCustomHeaders(cfg, profileName)
+				}
 			}
 		} else {
 			// Legacy mode: let go-ovh read from env/config files

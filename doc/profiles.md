@@ -38,6 +38,19 @@ application_secret=bbb
 consumer_key=bbb
 ```
 
+A profile can also hold the credentials of a service account (`client_id` and `client_secret`), or an access token such as a [Personal Access Token](https://docs.ovhcloud.com/en/guides/manage-and-operate/iam/configure-personal-access-token-pat) (`access_token`), instead of an application key, an application secret and a consumer key:
+
+```ini
+[profile:service]
+endpoint=ovh-eu
+client_id=xxx
+client_secret=xxx
+
+[profile:token]
+endpoint=ovh-eu
+access_token=xxx
+```
+
 ## The default profile
 
 The `default` profile is a virtual profile that represents the legacy configuration (credentials stored in `[ovh-<region>]` sections). It is always listed and cannot be created or deleted.

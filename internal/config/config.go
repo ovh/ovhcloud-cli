@@ -333,6 +333,33 @@ func GetProfileCredentials(cfg *ini.File, profileName string) (endpoint, appKey,
 	return endpoint, appKey, appSecret, consumerKey, nil
 }
 
+// GetProfileTokenCredentials reads the OAuth2 credentials (client_id and
+// client_secret of a service account) and the access token from a profile
+// section. Environment variables (OVH_CLIENT_ID, OVH_CLIENT_SECRET and
+// OVH_ACCESS_TOKEN) take precedence.
+func GetProfileTokenCredentials(cfg *ini.File, profileName string) (clientID, clientSecret, accessToken string, err error) {
+	section, err := GetProfileSection(cfg, profileName)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	readKey := func(envName, iniKey string) string {
+		if v := os.Getenv(envName); v != "" {
+			return v
+		}
+		if section.HasKey(iniKey) {
+			return section.Key(iniKey).String()
+		}
+		return ""
+	}
+
+	clientID = readKey("OVH_CLIENT_ID", "client_id")
+	clientSecret = readKey("OVH_CLIENT_SECRET", "client_secret")
+	accessToken = readKey("OVH_ACCESS_TOKEN", "access_token")
+
+	return clientID, clientSecret, accessToken, nil
+}
+
 // GetProfileConfigValue reads a configuration value from a profile section.
 func GetProfileConfigValue(cfg *ini.File, profileName, keyName string) string {
 	section, err := GetProfileSection(cfg, profileName)
