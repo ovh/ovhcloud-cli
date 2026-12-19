@@ -87,6 +87,7 @@ func init() {
 		Run:               baremetal.RebootRescueBaremetal,
 	}
 	baremetalRebootRescueCmd.Flags().BoolVar(&flags.WaitForTask, "wait", false, "Wait for reboot to be done before exiting")
+	baremetalRebootRescueCmd.Flags().StringVar(&baremetal.BaremetalRescueSshKey, "rescue-ssh-key", "", "SSH public key for root in the rescue system (OpenSSH format)")
 	baremetalCmd.AddCommand(baremetalRebootRescueCmd)
 
 	// Command to reinstall a baremetal

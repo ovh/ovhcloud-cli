@@ -7,6 +7,7 @@ package cmd_test
 import (
 	"github.com/jarcoal/httpmock"
 	"github.com/maxatome/go-testdeep/td"
+	"github.com/maxatome/tdhttpmock"
 	"github.com/ovh/ovhcloud-cli/internal/cmd"
 )
 
@@ -238,4 +239,60 @@ func (ms *MockSuite) TestBaremetalReinstallSucceedsOnDoneTask(assert, require *t
 	_, err := cmd.Execute("baremetal", "reinstall", "fakeBaremetal", "--os", "debian12_64", "--wait")
 
 	require.CmpNoError(err)
+}
+
+// registerRebootRescue wires reboot-rescue: the rescue boot lookup, a boot
+// change whose body must equal putBody, and the reboot.
+func registerRebootRescue(putBody string) {
+	httpmock.RegisterResponder("GET", "https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal/boot?bootType=rescue",
+		httpmock.NewStringResponder(200, `[230242]`),
+	)
+	httpmock.RegisterMatcherResponder("PUT", "https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal",
+		tdhttpmock.JSONBody(td.JSON(putBody)).WithName("rescue boot"),
+		httpmock.NewStringResponder(200, `null`),
+	)
+	httpmock.RegisterResponder("POST", "https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal/reboot",
+		httpmock.NewStringResponder(200, `{"taskId": 601568029}`),
+	)
+}
+
+func (ms *MockSuite) TestBaremetalRebootRescueSendsTheRescueSshKeyWithTheBoot(assert, require *td.T) {
+	registerRebootRescue(`{"bootId": 230242, "rescueSshKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFake user@host"}`)
+
+	out, err := cmd.Execute("baremetal", "reboot-rescue", "fakeBaremetal",
+		"--rescue-ssh-key", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFake user@host")
+
+	require.CmpNoError(err)
+	assert.Contains(out, "Reboot in rescue mode is started")
+	info := httpmock.GetCallCountInfo()
+	assert.Cmp(info["PUT https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal <rescue boot>"], 1)
+	assert.Cmp(info["POST https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal/reboot"], 1)
+}
+
+// Without the flag the request is the one sent before the flag existed.
+func (ms *MockSuite) TestBaremetalRebootRescueWithoutKeySendsOnlyTheBoot(assert, require *td.T) {
+	registerRebootRescue(`{"bootId": 230242}`)
+
+	_, err := cmd.Execute("baremetal", "reboot-rescue", "fakeBaremetal")
+
+	require.CmpNoError(err)
+	info := httpmock.GetCallCountInfo()
+	assert.Cmp(info["PUT https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal <rescue boot>"], 1)
+}
+
+// A key the API refuses stops the command before the reboot.
+func (ms *MockSuite) TestBaremetalRebootRescueWithARefusedKeyDoesNotReboot(assert, require *td.T) {
+	httpmock.RegisterResponder("GET", "https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal/boot?bootType=rescue",
+		httpmock.NewStringResponder(200, `[230242]`),
+	)
+	httpmock.RegisterResponder("PUT", "https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal",
+		httpmock.NewStringResponder(400, `{"class": "Client::BadRequest", "message": "SSH key is not valid"}`),
+	)
+
+	_, err := cmd.Execute("baremetal", "reboot-rescue", "fakeBaremetal", "--rescue-ssh-key", "not a key")
+
+	require.CmpError(err)
+	assert.Cmp(err.Error(), td.Contains("SSH key is not valid"))
+	info := httpmock.GetCallCountInfo()
+	assert.Cmp(info["POST https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal/reboot"], 0)
 }
