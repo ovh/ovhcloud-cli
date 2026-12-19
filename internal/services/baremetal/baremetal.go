@@ -66,6 +66,10 @@ var (
 	BaremetalIpmiIP         string
 	BaremetalIpmiSshKey     string
 
+	// BaremetalRescueSshKey is the public key reboot-rescue gives to the root
+	// account of the rescue system, instead of a password sent by email.
+	BaremetalRescueSshKey string
+
 	EditBaremetalParams struct {
 		BootId            int    `json:"bootId,omitempty"`
 		BootScript        string `json:"bootScript,omitempty"`
@@ -167,9 +171,15 @@ func RebootRescueBaremetal(cmd *cobra.Command, args []string) {
 
 	// Update server with boot ID
 	endpoint = fmt.Sprintf("/v1/dedicated/server/%s", url.PathEscape(args[0]))
-	if err := httpLib.Client.Put(endpoint, map[string]any{
+	body := map[string]any{
 		"bootId": boots[0],
-	}, nil); err != nil {
+	}
+	// Sent with the boot change, so a refused key leaves the boot unchanged
+	// and the server is not rebooted
+	if BaremetalRescueSshKey != "" {
+		body["rescueSshKey"] = BaremetalRescueSshKey
+	}
+	if err := httpLib.Client.Put(endpoint, body, nil); err != nil {
 		display.OutputError(&flags.OutputFormatConfig, "failed to set boot ID %d for server: %s", boots[0], err)
 		return
 	}
