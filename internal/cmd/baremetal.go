@@ -89,6 +89,17 @@ func init() {
 	baremetalRebootRescueCmd.Flags().BoolVar(&flags.WaitForTask, "wait", false, "Wait for reboot to be done before exiting")
 	baremetalCmd.AddCommand(baremetalRebootRescueCmd)
 
+	// Command to reboot a baremetal on its disk, leaving rescue mode
+	baremetalExitRescueCmd := &cobra.Command{
+		Use:               "exit-rescue <service_name>",
+		Short:             "Set the given baremetal to boot from its disk and reboot it",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completion.ServiceList("/v1/dedicated/server"),
+		Run:               baremetal.ExitRescueBaremetal,
+	}
+	baremetalExitRescueCmd.Flags().BoolVar(&flags.WaitForTask, "wait", false, "Wait for reboot to be done before exiting")
+	baremetalCmd.AddCommand(baremetalExitRescueCmd)
+
 	// Command to reinstall a baremetal
 	reinstallBaremetalCmd := &cobra.Command{
 		Use:   "reinstall <service_name>",

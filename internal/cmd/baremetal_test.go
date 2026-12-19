@@ -7,6 +7,7 @@ package cmd_test
 import (
 	"github.com/jarcoal/httpmock"
 	"github.com/maxatome/go-testdeep/td"
+	"github.com/maxatome/tdhttpmock"
 	"github.com/ovh/ovhcloud-cli/internal/cmd"
 )
 
@@ -238,4 +239,67 @@ func (ms *MockSuite) TestBaremetalReinstallSucceedsOnDoneTask(assert, require *t
 	_, err := cmd.Execute("baremetal", "reinstall", "fakeBaremetal", "--os", "debian12_64", "--wait")
 
 	require.CmpNoError(err)
+}
+
+// registerExitRescue wires the calls of exit-rescue: the disk boot lookup, the
+// boot change (only with bootId 1, the disk boot) and the reboot.
+func registerExitRescue(task string) {
+	httpmock.RegisterResponder("GET", "https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal/boot?bootType=harddisk",
+		httpmock.NewStringResponder(200, `[1]`),
+	)
+	httpmock.RegisterMatcherResponder("PUT", "https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal",
+		tdhttpmock.JSONBody(td.JSON(`{"bootId": 1}`)).WithName("disk boot"),
+		httpmock.NewStringResponder(200, `null`),
+	)
+	httpmock.RegisterResponder("POST", "https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal/reboot",
+		httpmock.NewStringResponder(200, `{"taskId": 601568029}`),
+	)
+	httpmock.RegisterResponder("GET", "https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal/task/601568029",
+		httpmock.NewStringResponder(200, task),
+	)
+}
+
+func (ms *MockSuite) TestBaremetalExitRescueSetsTheDiskBootAndReboots(assert, require *td.T) {
+	registerExitRescue(`{"taskId": 601568029, "function": "hardReboot", "status": "done"}`)
+
+	out, err := cmd.Execute("baremetal", "exit-rescue", "fakeBaremetal")
+
+	require.CmpNoError(err)
+	assert.Contains(out, "Reboot on disk is started")
+	info := httpmock.GetCallCountInfo()
+	assert.Cmp(info["PUT https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal <disk boot>"], 1, "the boot is set to disk")
+	assert.Cmp(info["POST https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal/reboot"], 1, "then the server is rebooted")
+}
+
+func (ms *MockSuite) TestBaremetalExitRescueWaitsForTheReboot(assert, require *td.T) {
+	registerExitRescue(`{"taskId": 601568029, "function": "hardReboot", "status": "done"}`)
+
+	out, err := cmd.Execute("baremetal", "exit-rescue", "fakeBaremetal", "--wait")
+
+	require.CmpNoError(err)
+	assert.Contains(out, "fakeBaremetal rebooted on its disk")
+}
+
+func (ms *MockSuite) TestBaremetalExitRescueReportsAFailedReboot(assert, require *td.T) {
+	registerExitRescue(`{"taskId": 601568029, "function": "hardReboot", "status": "ovhError", "comment": "power unit unreachable"}`)
+
+	_, err := cmd.Execute("baremetal", "exit-rescue", "fakeBaremetal", "--wait")
+
+	require.CmpError(err)
+	assert.Cmp(err.Error(), td.Contains("ovhError"))
+	assert.Cmp(err.Error(), td.Contains("power unit unreachable"))
+}
+
+// Without a disk boot, nothing is changed and the server is not rebooted.
+func (ms *MockSuite) TestBaremetalExitRescueWithoutDiskBootChangesNothing(assert, require *td.T) {
+	httpmock.RegisterResponder("GET", "https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal/boot?bootType=harddisk",
+		httpmock.NewStringResponder(200, `[]`),
+	)
+
+	_, err := cmd.Execute("baremetal", "exit-rescue", "fakeBaremetal")
+
+	require.CmpError(err)
+	assert.Cmp(err.Error(), td.Contains("no boot found for disk"))
+	info := httpmock.GetCallCountInfo()
+	assert.Cmp(info["POST https://eu.api.ovh.com/v1/dedicated/server/fakeBaremetal/reboot"], 0)
 }
