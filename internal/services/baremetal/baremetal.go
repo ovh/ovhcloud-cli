@@ -199,6 +199,55 @@ func RebootRescueBaremetal(cmd *cobra.Command, args []string) {
 	GetBaremetalAuthenticationSecrets(cmd, args)
 }
 
+// ExitRescueBaremetal sets the boot of the given server back to its disk and
+// reboots it. It undoes reboot-rescue, whose boot setting persists: until it is
+// changed, every reboot starts the rescue system again. It needs no access to
+// the rescue system, so it also works when the rescue login fails.
+func ExitRescueBaremetal(_ *cobra.Command, args []string) {
+	endpoint := fmt.Sprintf("/v1/dedicated/server/%s/boot?bootType=harddisk", url.PathEscape(args[0]))
+
+	var boots []int
+	if err := httpLib.Client.Get(endpoint, &boots); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to fetch boot options: %s", err)
+		return
+	}
+
+	if len(boots) == 0 {
+		display.OutputError(&flags.OutputFormatConfig, "no boot found for disk")
+		return
+	}
+
+	// Update server with boot ID
+	endpoint = fmt.Sprintf("/v1/dedicated/server/%s", url.PathEscape(args[0]))
+	if err := httpLib.Client.Put(endpoint, map[string]any{
+		"bootId": boots[0],
+	}, nil); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to set boot ID %d for server: %s", boots[0], err)
+		return
+	}
+
+	// Reboot server
+	endpoint += "/reboot"
+
+	var task map[string]any
+	if err := httpLib.Client.Post(endpoint, nil, &task); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to reboot server: %s", err)
+		return
+	}
+
+	if !flags.WaitForTask {
+		display.OutputInfo(&flags.OutputFormatConfig, nil, "⚡️ Reboot on disk is started…")
+		return
+	}
+
+	if err := waitForDedicatedServerTask(args[0], task["taskId"]); err != nil {
+		display.OutputError(&flags.OutputFormatConfig, "failed to wait for server to be rebooted: %s", err)
+		return
+	}
+
+	display.OutputInfo(&flags.OutputFormatConfig, nil, "✅ Server %s rebooted on its disk", args[0])
+}
+
 // taskPollInterval and taskPollAttempts bound how long --wait follows a task.
 // Past that the task is not cancelled: only the waiting stops, which is what
 // the message has to say. They are variables rather than constants so that the

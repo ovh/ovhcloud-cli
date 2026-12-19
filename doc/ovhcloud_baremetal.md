@@ -32,6 +32,7 @@ Retrieve information and manage your Bare Metal services
 * [ovhcloud](ovhcloud.md)	 - CLI to manage your OVHcloud services
 * [ovhcloud baremetal boot](ovhcloud_baremetal_boot.md)	 - Manage boot options for the given baremetal
 * [ovhcloud baremetal edit](ovhcloud_baremetal_edit.md)	 - Update the given baremetal
+* [ovhcloud baremetal exit-rescue](ovhcloud_baremetal_exit-rescue.md)	 - Set the given baremetal to boot from its disk and reboot it
 * [ovhcloud baremetal get](ovhcloud_baremetal_get.md)	 - Retrieve information of a specific baremetal
 * [ovhcloud baremetal ipmi](ovhcloud_baremetal_ipmi.md)	 - Manage IPMI on your baremetal
 * [ovhcloud baremetal list](ovhcloud_baremetal_list.md)	 - List your Baremetal services
