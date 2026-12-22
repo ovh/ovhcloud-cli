@@ -108,6 +108,7 @@ const instanceV2Response = `{
 		"powerState": "ACTIVE",
 		"securityGroups": [ { "id": "sg-default" } ],
 		"sshKeyName": "my-key",
+		"tags": [ "env=prod", "team-storage" ],
 		"volumes": [ { "id": "volume-1", "name": "", "size": 0 } ]
 	}
 }`
@@ -163,6 +164,7 @@ func (ms *MockSuite) TestCloudInstanceGetCmd(assert, require *td.T) {
 	assert.Cmp(out, td.Contains("volume-1"))
 	assert.Cmp(out, td.Contains("sg-default"))
 	assert.Cmp(out, td.Contains("my-key"))
+	assert.Cmp(out, td.Re(`## Tags\s+• env=prod\s+• team-storage`))
 	assert.Cmp(out, td.Not(td.Contains("<no value>")))
 }
 
@@ -212,6 +214,7 @@ func (ms *MockSuite) TestCloudInstanceNullImageCmd(assert, require *td.T) {
 	assert.Cmp(out, td.Contains("b2-7"))
 	assert.Cmp(out, td.Contains("1.2.3.4"))
 	assert.Cmp(out, td.Not(td.Contains("Image")))
+	assert.Cmp(out, td.Not(td.Contains("Tags")))
 	assert.Cmp(out, td.Not(td.Contains("<no value>")))
 }
 

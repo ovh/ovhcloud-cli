@@ -33,6 +33,10 @@ _{{index $spec "name"}}_
 
 **Name**:         {{index . "name"}}
 {{with index . "defaultUser"}}**Default user**: {{.}}
+{{end}}{{end}}{{with index . "tags"}}
+## Tags
+
+{{range .}}- {{.}}
 {{end}}{{end}}{{end}}
 {{with index $spec "volumes"}}
 ## Volumes
